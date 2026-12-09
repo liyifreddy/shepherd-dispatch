@@ -1,0 +1,50 @@
+{
+ "lang": "en",
+ "leads": [
+  {"name": "research", "owns": "reading, experiments, reproductions; opened only for a task with many cards"},
+  {"name": "writing", "owns": "papers, applications, public text; every public piece gets an independent check"},
+  {"name": "ops", "owns": "tools, machines, commits, releases"}
+ ],
+ "roles": {
+  "lead": {"tool": "claude", "model": "opus", "effort": "medium"},
+  "worker": {"tool": "claude", "model": "opus", "effort": "low"},
+  "clerk": {"tool": "claude", "model": "sonnet", "effort": "medium"},
+  "bulk": {"tool": "opencode", "model": "<provider>/<cheap model>", "effort": ""},
+  "review": {"tool": "codex", "model": "<model>", "effort": ""},
+  "operator": {"tool": "claude", "model": "sonnet", "effort": "medium"}
+ },
+ "limits": {"max_live": 8},
+ "naming": {
+  "pattern": "^(?P<code>[A-Z]{1,2})-(?P<mmdd>\\d{4})-(?P<card>[a-z]{1,3}\\d{3})-.+-(?P<suffix>cc|oc|codex)$",
+  "tool_suffix": {"claude": "cc", "opencode": "oc", "codex": "codex"}
+ },
+ "tmux": {"session": "desk-{mmdd}", "window": "{code}-{card}"},
+ "status": {
+  "aliases": {
+   "running": "running", "waiting": "waiting", "waiting for lead": "waiting", "waiting for owner": "waiting",
+   "done": "done", "stuck": "stuck", "closed": "closed", "handed over": "done"
+  }
+ },
+ "inbox": {
+  "keywords": ["please desk", "please forward", "lead decides", "please review", "ready to deliver",
+               "waiting for owner", "stuck"]
+ },
+ "operator": {
+  "role": "operator",
+  "in_tmux": false,
+  "name": "OP-{mmdd}-op{seq:03d}-shift-cc",
+  "cwd": "~/desk",
+  "log": "~/desk/logs/ops/{date}_{name}.md",
+  "handover_dir": "~/desk/logs/ops",
+  "handover_checklist": "~/desk/templates/shift-change.md",
+  "prompt_template": "~/desk/templates/launch-operator.md",
+  "launch_file": "{handover_dir}/launch_after_{prev}.md",
+  "handover_glob": "handover_*.md",
+  "handover_words": ["handed over"],
+  "handover_timeout": 1200,
+  "not_handed_over": "the last operator {name} has not handed over yet; getting that done first",
+  "handover_request": "{prev}: hand over now. Work through {checklist} (section 'Shift change') from the top, run `shepherd eod --handover` until it says handed over, end your log {log} with '[status HH:MM] handed over · ...'. Then stop.",
+  "handed_over_msg": "the last operator {prev} handed over; page: {handover}"
+ },
+ "setup": {"stage": "done", "lang": "en", "purpose": "one person running research, writing and ops with many agent sessions"}
+}

@@ -1,0 +1,182 @@
+# shepherd-dispatch
+
+English · [中文](README.zh-CN.md) · [Deutsch](README.de.md)
+
+**A session ledger and courier for one person running a crowd of AI coding sessions in terminals.**
+You say which *role* a session plays; shepherd starts the right tool with the right model in a tmux
+window, records the tool's native session id and the model that actually answered, delivers your
+messages and checks they arrived, collects status lines and requests from every session's log into one
+inbox, and after a reboot brings every session back with one command.
+
+It does not decide anything. Python ≥ 3.9, standard library only. Claude Code and OpenCode are
+supported for interactive sessions; Codex for headless runs; other tools plug in.
+
+## Where it stops
+
+| | shepherd-dispatch | [wombat-gate](https://github.com/liyifreddy/wombat-gate) | [dingo-pack](https://github.com/liyifreddy/dingo-pack) | [boobook-watch](https://github.com/liyifreddy/boobook-watch) |
+|---|---|---|---|---|
+| looks after | sessions: start, messages, status, close, resume | commits: named paths only, one queue, worktrees per task | the local machine: memory and CPU slots for heavy jobs, session memory guards | remote GPU machines: watchdogs, run chains, shutdown markers |
+| does not | commit, hand out memory, watch GPUs | start agents | decide what runs | manage sessions |
+
+They meet in config: put `dingo-pack session ... --` into shepherd's `launcher_prefix`, and let sessions
+commit through wombat-gate.
+
+## Quick start
+
+1. **Install**: `pip install .` (Python ≥ 3.9, no dependencies), and the operator skill for Claude Code:
+   `mkdir -p ~/.claude/skills/shepherd-operator && cp skills/operator/SKILL.md ~/.claude/skills/shepherd-operator/`
+   (OpenCode / Codex: [`skills/README.md`](skills/README.md)).
+2. **`shepherd op`**. The first time (no config yet) it asks your language (English, 中文, Deutsch), lists
+   the agent tools it finds on this machine (installed, runs, logged in, what shepherd can do with
+   each), and starts the **operator** - a code agent - to set things up with you: what it is for, where
+   projects and logs live, how many leads and what each owns, which roles use which tool and model, how
+   many sessions at once. It writes the config, a launch prompt template and a hand-over checklist in
+   your language, runs `shepherd doctor`, and walks one trial session with you: start → message →
+   delivered → closed. No questions wanted: `shepherd init --defaults [--lang en|zh|de]` writes a minimal
+   config (one operator, one worker role, on the first agent tool found). A config with `"language": "zh"` (en|zh|de) takes that language's status words, banners and
+   prompt lines as a preset; write only the keys you want different.
+3. **Use it**: tell the operator what to start; `shepherd attach` shows the sessions; say "end of day"
+   and it hands over; tomorrow `shepherd op` again.
+
+A whole setup for one person running several lines of work (research / writing / ops):
+[`examples/multi-line-desk/`](examples/multi-line-desk/). Want that kind of use? Change it from there.
+
+## By hand (without the operator)
+
+```bash
+pip install .
+mkdir -p ~/.config/shepherd && cat > ~/.config/shepherd/config.json <<'JSON'
+{"roles": {"lead":   {"tool": "claude",   "model": "opus",   "effort": "medium"},
+           "worker": {"tool": "claude",   "model": "sonnet", "effort": "medium"},
+           "bulk":   {"tool": "opencode", "model": "opencode-go/deepseek-v4.1-flash"}}}
+JSON
+
+cat > fix-parser.md <<'EOF2'
+You are fix-parser. Make src/parser.py accept empty files; add a test.
+Log: ~/notes/fix-parser.md - write each step there and end it with one line like
+[status 14:05] done · what you did
+EOF2
+
+shepherd start --role worker --name fix-parser --prompt fix-parser.md --cwd ~/src/app
+shepherd ls                       # the registry: role, tool, model seen, window, native id, state
+shepherd send fix-parser --text "Keep the public API unchanged."
+shepherd status -v                # read every session's last status line
+shepherd inbox --once             # new status lines and requests from all live logs
+shepherd close fix-parser
+# after a reboot:
+shepherd resume --all-live --nudge
+shepherd eod                      # end of day: live sessions, stray windows, loose wait loops, open work
+shepherd eod --handover [-n]      # operator hand-over: walk the checklist, fill the next launch prompt, mark handed over
+```
+
+Exit codes: `0` ok · `1` tool error / timeout · `2` bad input, nothing started · `3` started but not
+verified, or stuck, or not all resumed.
+
+## Operator skill and shepherd up
+
+shepherd needs a code agent to drive it: the **operator** (Claude Code, OpenCode or Codex), with the
+skill in [`skills/operator/`](skills/). It starts sessions by role and model, delivers and verifies
+every message, relays between tools (Claude Code sessions can message each other, OpenCode and Codex
+sessions cannot), watches the inbox and each worker's context length and errors, resumes after a
+reboot, and writes a hand-over page daily. It decides nothing.
+
+You remember two commands; everything else is the operator's job:
+
+```bash
+shepherd op       # the operator in your own terminal (resumed, or the next one after a hand-over)
+shepherd up       # (the operator runs it) today's tmux session, live sessions resumed
+shepherd attach   # open the tmux session in use; no name to remember
+```
+
+Open a chat of your own as the **lead** for each task ([`playbook/lead.md`](playbook/lead.md)); the
+operator schedules for it. Agents speak any language: tell them which one you want.
+
+`shepherd doctor` checks tmux, the agent CLIs your roles use, the config, the state folder and the
+skill. No tmux: Debian/Ubuntu `sudo apt install tmux`, Fedora `sudo dnf install tmux`, macOS
+`brew install tmux`, Windows through WSL. Operator settings: `roles.operator` and the `operator`
+section of the config. Install the skill: [`skills/README.md`](skills/README.md).
+
+## Commands
+
+| | |
+|---|---|
+| `op` / `up` / `attach` | the operator in this terminal (outside tmux) / today's tmux session, live sessions resumed after reading their logs' last status lines (operator in window 0 only with `operator.in_tmux`; `operator.remote_control` starts and resumes it with claude's Remote Control on) / open it. Any command replaces a background inbox still running older code |
+| `doctor` | check tmux, agent CLIs, config, state dir, operator skill |
+| `init` | first-time setup: `--defaults [--lang]` writes a minimal config without questions; without it, the operator sets things up with you (also what `op` does with no config) |
+| `name` | the next session name from `naming.make` (letters run on per line; `--reserve` holds it) |
+| `start` | start a session in a tmux window; check name, prompt, log path first; then find its native id and the model that answered; `--name auto` makes the name, `{name}` in the prompt and `prompt.footer` are filled in |
+| `run` | the same headless; ask once more if the log has no status line |
+| `send` | paste a message into a session's window and check it arrived in its transcript; longer than `send.max_bytes`: stored as a file, only "please read <file>" is pasted; `-n` prints the text, window and id, pastes nothing |
+| `stamp` / `notify` | a status line with the real time (`status.stamp`) / a session tells the operator: one marked inbox line |
+| `usage` | context used per live session (from its transcript), stuck / sent-back counts, hand-over advice at ~80 % / ~90 % |
+| `inbox` | scan the logs of registered live sessions; new status lines and requests go to one inbox file. Started in the background by the next shepherd command when it is not running; `--wake` then only waits for a marked line |
+| `status` / `check` | read status lines into the registry / check one log |
+| `ls` | print the registry (`--md`, `--tsv`, `--all`, `--long`) |
+| `close` / `eod` | close a session and its window / end-of-day list |
+| `resume` | reopen sessions by native id in their own directory, a few at a time, without editor variables |
+
+## Messages: `send`, `inbox`, `relay`
+
+`send` pastes a message into a registered session's tmux window under a header
+`[sender -> to · #id]`, then looks for `#id` in that session's own transcript (Claude Code
+jsonl, OpenCode database). Still in the input box: one more Enter, never more. Still
+missing: exit 3 with "use another channel". Every attempt is one line in
+`<state_dir>/deliveries.tsv`.
+
+`inbox` scans only the logs of sessions the registry lists as live, so a session with a
+new naming scheme is never missed, and appends new status lines and request keywords to
+`<state_dir>/inbox.md`. A live session without a log is listed too.
+
+`relay` (off by default, `relay.enabled`): a session writes `RELAY -> <name>`, the text,
+then a blank line or `END RELAY`; `inbox` delivers it with `send`, across tools. Guards:
+recipient registered and live, each block once, a size cap, a per-pair rate cap.
+Anything not delivered stays in the inbox for a human. Details: [docs/dispatch.md](docs/dispatch.md).
+
+## How to work with it
+
+Three short guides, written from day-to-day use with many parallel sessions:
+
+- [Starting sessions and naming them](docs/en/sessions.md) – roles, which model for which role, the prompt shape, names
+- [Handing out work and collecting what comes back](docs/en/dispatch-and-inbox.md) – cards, one list of open work, send, status lines, inbox, review
+- [Closing, end of day, and resuming](docs/en/closing-and-resume.md)
+- [Operating model](docs/en/operating-model.md) – you, a lead chat per task, an operator agent, worker sessions; a day; first-time setup; what we took from similar tools. Lead playbook: [playbook/lead.md](playbook/lead.md); card, launch prompt, worker rules, hand-over templates: [templates/](templates/)
+
+Also in [中文](docs/zh/) and [Deutsch](docs/de/).
+
+## Configuration
+
+One JSON file, the first found of: `--config`, `$SHEPHERD_CONFIG`, `~/.config/shepherd/config.json`,
+`./.shepherd/config.json` (current folder). `shepherd up` hands the file it used to the operator as
+`$SHEPHERD_CONFIG`, so the operator reads the same one from any folder; `shepherd doctor` prints which file is in use. Anything not given keeps its default ([`shepherd/config.py`](shepherd/config.py)):
+roles, naming pattern, prompt first line and log pattern, status words, tmux templates,
+`launcher_prefix`, `env_unset`, resume pacing. [`examples/zh/config.json`](examples/zh/config.json) is a complete
+Chinese set. Other tools: `"adapters": {"mytool": {"class": "my_module:MyAdapter"}}`, subclassing
+`shepherd.adapters.Adapter`.
+
+The registry is `<state_dir>/sessions.tsv` (default `~/.local/state/shepherd/`), one row per session,
+written under a file lock: `name role tool model effort window native_id cwd prompt_path prompt_sha256
+log_path state started ended note`. States: `running · waiting · done · stuck · closed`, plus shepherd's
+own `starting · unverified · failed`.
+
+## Platforms and agents
+
+| Platform | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| Linux | 🟡 native Ubuntu 24.04 host with tmux 3.4 (2026-12): `doctor`, `init --defaults`, all 292 tests incl. the real-tmux smoke test (start → send → inbox → resume, stand-in agent) green; Claude Code itself not run there; no CI | 🟡 same; headless only | 🟡 same |
+| WSL2 | ✅ 2026-11: started sessions, native session id verified, messages delivered | ❔ headless adapter tested with fakes only | ✅ 2026-11: started sessions and delivered messages; ❔ delivery check and `resume` did not read the OpenCode 2.0 session store at the time (fix in progress) |
+| macOS | 🟡 tmux available (`brew install tmux`), POSIX only; not tested | 🟡 same | 🟡 same |
+| Windows (native) | ❌ needs tmux; use WSL2 | ❌ | ❌ |
+
+✅ tested (evidence) · 🟡 inferred (reason) · ❌ unsupported · ❔ not tested. “CI” means a GitHub-hosted runner, not a real machine of that kind.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+No model is called: claude, opencode, codex and tmux are fakes in `tests/fakes/`.
+
+## License
+
+MIT

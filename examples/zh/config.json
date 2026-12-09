@@ -1,0 +1,149 @@
+{
+ "roles": {
+  "lead": {
+   "tool": "claude",
+   "model": "opus",
+   "effort": "medium"
+  },
+  "coder": {
+   "tool": "claude",
+   "model": "opus",
+   "effort": "low"
+  },
+  "clerk": {
+   "tool": "claude",
+   "model": "sonnet",
+   "effort": "medium"
+  },
+  "bulk": {
+   "tool": "opencode",
+   "model": "opencode-go/deepseek-v4.1-flash"
+  },
+  "operator": {
+   "tool": "claude",
+   "model": "opus",
+   "effort": "medium"
+  }
+ },
+ "naming": {
+  "pattern": "^(?P<code>[^-]+)-(?P<mmdd>\\d{4})-(?P<card>[^-]+)-.+-(?P<suffix>cc|codex|oc-ds|oc-api)$",
+  "tool_suffix": {
+   "claude": "cc",
+   "opencode": "oc-ds",
+   "codex": "codex"
+  },
+  "make": {
+   "template": "{line}{letter}-{mmdd}-{line}{num}-{desc}-{suffix}",
+   "num_width": 3
+  }
+ },
+ "prompt": {
+  "first_line": "你是 {name}，新开",
+  "log_re": "日志\\s*[:：]?\\s*((?:[A-Za-z]:[\\\\/]|/|~/)[^\\s；;，,）)]+?\\.md)"
+ },
+ "status": {
+  "line_re": "^(?:[-*]\\s*)?(?:【状态[^】]*?(?:(?P<time>\\d{1,2}:\\d{2})[^】]*)?】\\s*|状态\\s*[:：]\\s*)(?P<word>[^·]+?)\\s*·\\s*\\S",
+  "aliases": {
+   "跑着": "running",
+   "等指挥": "waiting",
+   "等人": "waiting",
+   "等负责人": "waiting",
+   "已交": "done",
+   "卡住": "stuck",
+   "已关": "closed",
+   "已交接": "done"
+  },
+  "stamp": "【状态 {time}】{word} · {note}",
+  "stamp_shared": "【状态 {time}】{word} · {code} · {note}"
+ },
+ "tmux": {
+  "session": "agents-{mmdd}",
+  "window": "{code}-{card}"
+ },
+ "launcher_prefix": [
+  "dingo-pack",
+  "session",
+  "--name",
+  "{name}",
+  "--max",
+  "8G",
+  "--"
+ ],
+ "env_unset": [
+  "CLAUDE*",
+  "AI_AGENT"
+ ],
+ "adapters": {
+  "claude": {
+   "name_args": [
+    "-n",
+    "{name}"
+   ]
+  }
+ },
+ "headless": {
+  "fix_message": "日志 {log} 末行不是状态行（{why}）。请在末尾补一行状态行，再结束。"
+ },
+ "send": {
+  "header": "【{sender} → {to} · #{id}】",
+  "relay_header": "【{sender} → {to}（经 shepherd）· #{id}】",
+  "sender": "操作手",
+  "spill_text": "请读 {path}（{bytes} 字节，来自 {sender}）"
+ },
+ "usage": {
+  "stuck_keywords": [
+   "卡住"
+  ],
+  "sent_back_keywords": [
+   "退回",
+   "更正",
+   "打回"
+  ],
+  "advice": {
+   "warn": "现在写交接页",
+   "stop": "停接新活；写完交接页，新开一席",
+   "errors": "反复出错；报指挥：交接或新开"
+  }
+ },
+ "inbox": {
+  "keywords": [
+   "请总务",
+   "请转",
+   "请指挥定",
+   "请指挥看",
+   "请小指挥定",
+   "请小指挥看",
+   "要指挥定",
+   "卡住",
+   "可以交"
+  ],
+  "dead_banner": "收件箱没在跑（{why}），挂：{cmd}",
+  "start_cmd": "后台挂 shepherd inbox --wake（run_in_background）",
+  "autostart_msg": "收件箱没在跑（{why}），已在后台起了一个（pid {pid}）",
+  "unread_banner": "收件箱未办 {n} 条：shepherd inbox unread",
+  "unread_footer": "未办 {n} 条；办完 `shepherd inbox ack <id …>`（或 --all-before HH:MM）"
+ },
+ "relay": {
+  "enabled": false,
+  "start_re": "^(?:RELAY|转话)\\s*(?:->|→)\\s*(?P<to>\\S+)\\s*$",
+  "end_marker": "转话完"
+ },
+ "operator": {
+  "name": "总务-{mmdd}-总{seq:03d}-接班-cc",
+  "in_tmux": false,
+  "not_handed_over": "上一任 {name} 还没交接，先让它写交接",
+  "log": "{state_dir}/总务/{name}.md",
+  "handover_dir": "{state_dir}/交接",
+  "prompt": "你是 {name}，新开，总务：替用户跑 shepherd 的 code agent。\n日志：{log}\n先读总务技能（{skill}）。再读 {handover_dir} 里最新的交接页（有的话），先跑 `shepherd up` 把其他会话拉回来，再跑 `shepherd ls` 和 `shepherd inbox --once`，用用户的语言报：什么在跑、什么等谁。读完之前不起、不关会话。\n",
+  "handover_words": [
+   "已交接"
+  ],
+  "handover_request": "请 {prev} 现在交接：照交接清单 {checklist} 从头做，跑 `shepherd eod --handover` 直到它说 handed over，日志 {log} 最后写交接状态行（已交接）。做完就停。",
+  "handed_over_msg": "上一任 {prev} 已交接，交接在 {handover}",
+  "prompt_template": "examples/zh/launch-operator.md"
+ },
+ "start": {
+  "started_msg": "起了 {name}（卡 {card}）",
+  "card_format": "{line}-{num}"
+ }
+}

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Fake tmux for the self-tests: keeps sessions/windows in $FAKE_TMUX_STATE (JSON) and
+runs the window's shell command in the background, like a real window would."""
+import json, os, subprocess, sys
+
+st_path = os.environ["FAKE_TMUX_STATE"]
+st = json.load(open(st_path)) if os.path.exists(st_path) else {}
+a = sys.argv[1:]
+with open(os.environ.get("FAKE_TMUX_CALLS", os.devnull), "a") as f:
+    f.write(json.dumps(a) + "\n")
+
+
+def opt(flag):
+    return a[a.index(flag) + 1] if flag in a else None
+
+
+def save():
+    json.dump(st, open(st_path, "w"))
+
+
+cmd = a[0]
+if cmd == "has-session":
+    sys.exit(0 if opt("-t") in st else 1)
+if cmd == "list-sessions":
+    print("\n".join(k for k in st if not k.startswith("_"))); sys.exit(0)
+if cmd == "list-windows":
+    s = opt("-t")
+    if s not in st:
+        print("can't find session: %s" % s, file=sys.stderr); sys.exit(1)
+    print("\n".join(st[s])); sys.exit(0)
+if cmd == "list-panes":
+    t = opt("-t") or ""; s_, _, w = t.partition(":")
+    if w not in st.get(s_, []):
+        print("can't find window: %s" % t, file=sys.stderr); sys.exit(1)
+    print("1" if t in st.get("_dead", []) else "0"); sys.exit(0)
+# like a real server: the environment of the client that starts it becomes the global environment
+# every window gets (st["_server_env"], SHEPHERD_ROLE / SHEPHERD_NAME only); set-environment -g -u drops one
+OWN = ("SHEPHERD_ROLE", "SHEPHERD_NAME")
+if cmd == "set-environment":
+    if "-g" in a and "-u" in a:
+        st.setdefault("_server_env", {}).pop(a[-1], None); save()
+    sys.exit(0)
+if cmd == "show-environment":
+    print("\n".join("%s=%s" % kv for kv in st.get("_server_env", {}).items())); sys.exit(0)
+if cmd in ("new-session", "new-window"):
+    s = opt("-s") if cmd == "new-session" else opt("-t").rstrip(":")
+    if not any(not k.startswith("_") for k in st):
+        st["_server_env"] = {k: os.environ[k] for k in OWN if k in os.environ}
+    st.setdefault(s, []).append(opt("-n")); save()
+    env = {k: v for k, v in os.environ.items() if k not in OWN}
+    env.update(st.get("_server_env", {}), SHELL="true")
+    subprocess.Popen(["sh", "-c", a[-1]], cwd=opt("-c"), env=env, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    sys.exit(0)
+if cmd in ("attach-session", "switch-client"):
+    sys.exit(0 if opt("-t") in st else 1)
+if cmd == "kill-window":
+    s, w = opt("-t").split(":", 1)
+    if w in st.get(s, []):
+        st[s].remove(w); save(); sys.exit(0)
+    sys.exit(1)
+# --- send support. st["_buf"]: buffers; st["_input"][target]: text in the input box;
+# st["_enters"][target]: Enter count; st["_transcripts"][target]: {"kind": claude|opencode, "path", "sid"}.
+# FAKE_TMUX_SUBMIT: first (Enter submits) · second (first Enter is lost) · never.
+if cmd == "load-buffer":
+    st.setdefault("_buf", {})[opt("-b")] = open(a[-1], encoding="utf-8").read(); save(); sys.exit(0)
+if cmd == "paste-buffer":
+    t = opt("-t"); s_, w = t.split(":", 1)
+    if w not in st.get(s_, []):
+        print("can't find window: %s" % t, file=sys.stderr); sys.exit(1)
+    st.setdefault("_input", {})[t] = st.setdefault("_input", {}).get(t, "") + st["_buf"].pop(opt("-b"))
+    save(); sys.exit(0)
+if cmd == "send-keys":
+    t = opt("-t"); en = st.setdefault("_enters", {}); en[t] = en.get(t, 0) + 1
+    mode = os.environ.get("FAKE_TMUX_SUBMIT", "first")
+    text = st.get("_input", {}).get(t, "")
+    if text and (mode == "first" or (mode == "second" and en[t] >= 2)):
+        tr = st.get("_transcripts", {}).get(t)
+        if tr and tr["kind"] == "claude" and os.environ.get("FAKE_TMUX_QUEUE"):
+            # the session is busy: Claude Code queues the message (queue-operation enqueue), no user line yet
+            with open(tr["path"], "a") as f:
+                f.write(json.dumps({"type": "queue-operation", "operation": "enqueue", "sessionId": tr["sid"],
+                                    "content": text}, ensure_ascii=False) + "\n")
+            if os.environ.get("FAKE_TMUX_QUEUE") == "screen":
+                st.setdefault("_pane", {})[t] = "working...\n" + text + "\n  Queued (press up to edit)\n> "
+                open(tr["path"], "w").close()      # nothing in the transcript: only the screen shows it
+        elif tr and tr["kind"] == "claude":
+            with open(tr["path"], "a") as f:
+                f.write(json.dumps({"type": "user", "sessionId": tr["sid"], "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n")
+        elif tr and tr["kind"] == "opencode":
+            import sqlite3, time as _t
+            c = sqlite3.connect(tr["path"]); ms = int(_t.time() * 1000)
+            tabs = {n for (n,) in c.execute("select name from sqlite_master where type = 'table'")}
+            if os.environ.get("FAKE_TMUX_QUEUE") and "session_pending" in tabs:
+                c.execute("insert into session_pending values (?,?,?,?,?,?,?)",
+                          ("q" + str(ms), tr["sid"], "user", json.dumps({"text": text}), "queue", 0, ms))
+            elif "session_message" in tabs:
+                c.execute("insert into session_message values (?,?,?,?,?,?,?)",
+                          ("u" + str(ms), tr["sid"], "user", 99, ms, ms, json.dumps({"text": text})))
+            else:
+                c.execute("insert into part values (?,?,?,?,?,?)", ("px", "mx", tr["sid"], ms, ms, json.dumps({"type": "text", "text": text})))
+            c.commit()
+        st["_input"][t] = ""
+    save(); sys.exit(0)
+if cmd == "capture-pane":
+    pane = st.get("_pane", {}).get(opt("-t"))
+    if pane is None and os.environ.get("FAKE_TMUX_PANE"):   # every window shows this (e.g. a trust box)
+        pane = os.environ["FAKE_TMUX_PANE"]
+    if pane is None:
+        pane = "some output\n> " + st.get("_input", {}).get(opt("-t"), "")
+    if "-e" not in a:
+        import re as _re
+        pane = _re.sub(r"\x1b\[[0-9;:]*m", "", pane)
+    print(pane); sys.exit(0)
+print("fake tmux: unsupported %s" % a, file=sys.stderr); sys.exit(2)
