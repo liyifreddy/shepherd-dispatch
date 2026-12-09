@@ -24,9 +24,10 @@ Verbunden über die Konfiguration: `dingo-pack session … --` als `launcher_pre
 
 ## Schnellstart
 
-1. **Installieren**: `pip install .` (Python ≥ 3.9, keine Abhängigkeiten), dazu den Operator-Skill für
-   Claude Code: `mkdir -p ~/.claude/skills/shepherd-operator && cp skills/operator/SKILL.md ~/.claude/skills/shepherd-operator/`
-   (OpenCode / Codex: [`skills/README.md`](skills/README.md)).
+1. **Installieren**: `pip install shepherd-dispatch` (Python ≥ 3.9, keine Abhängigkeiten), dazu den
+   Operator-Skill für Claude Code: `shepherd skill install` (kopiert ihn nach `~/.claude/skills/shepherd-operator`;
+   OpenCode / Codex: [`skills/README.md`](skills/README.md), `shepherd skill path` zeigt, wo er liegt). Aus
+   einem Checkout dieses Repos: stattdessen `pip install .`.
 2. **`shepherd op`**. Beim ersten Mal (noch keine Konfiguration) fragt es nach der Sprache (English, 中文,
    Deutsch), listet die Agent-Werkzeuge auf diesem Rechner (installiert, startet, angemeldet, was shepherd
    damit kann) und startet den **Operator** - einen Code-Agenten -, der alles mit Ihnen einrichtet: wofür,
@@ -46,7 +47,7 @@ Ein komplettes Setup für eine Person mit mehreren Arbeitsbereichen (Forschung /
 ## Von Hand (ohne Operator)
 
 ```bash
-pip install .
+pip install shepherd-dispatch      # oder aus einem Checkout dieses Repos: pip install .
 shepherd start --role worker --name fix-parser --prompt fix-parser.md --cwd ~/src/app
 shepherd ls
 shepherd send fix-parser --text "Öffentliche API nicht ändern."

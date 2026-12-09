@@ -23,9 +23,10 @@ commit through wombat-gate.
 
 ## Quick start
 
-1. **Install**: `pip install .` (Python ≥ 3.9, no dependencies), and the operator skill for Claude Code:
-   `mkdir -p ~/.claude/skills/shepherd-operator && cp skills/operator/SKILL.md ~/.claude/skills/shepherd-operator/`
-   (OpenCode / Codex: [`skills/README.md`](skills/README.md)).
+1. **Install**: `pip install shepherd-dispatch` (Python ≥ 3.9, no dependencies), then the operator skill for
+   Claude Code: `shepherd skill install` (copies it to `~/.claude/skills/shepherd-operator`; OpenCode / Codex:
+   [`skills/README.md`](skills/README.md), `shepherd skill path` shows where it is). From a checkout of this
+   repo: `pip install .` instead.
 2. **`shepherd op`**. The first time (no config yet) it asks your language (English, 中文, Deutsch), lists
    the agent tools it finds on this machine (installed, runs, logged in, what shepherd can do with
    each), and starts the **operator** - a code agent - to set things up with you: what it is for, where
@@ -44,7 +45,7 @@ A whole setup for one person running several lines of work (research / writing /
 ## By hand (without the operator)
 
 ```bash
-pip install .
+pip install shepherd-dispatch      # or, from a checkout of this repo: pip install .
 mkdir -p ~/.config/shepherd && cat > ~/.config/shepherd/config.json <<'JSON'
 {"roles": {"lead":   {"tool": "claude",   "model": "opus",   "effort": "medium"},
            "worker": {"tool": "claude",   "model": "sonnet", "effort": "medium"},

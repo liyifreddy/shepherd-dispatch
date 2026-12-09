@@ -22,7 +22,18 @@ classifiers = [
 shepherd = "shepherd:main"
 
 [tool.setuptools]
-packages = ["shepherd"]
+# templates/ and skills/ stay at the top of the repo and ship inside the package as shepherd/data/.
+packages = ["shepherd", "shepherd.data.templates", "shepherd.data.skills", "shepherd.data.skills.operator"]
+
+[tool.setuptools.package-dir]
+"shepherd.data.templates" = "templates"
+"shepherd.data.skills" = "skills"
+"shepherd.data.skills.operator" = "skills/operator"
+
+[tool.setuptools.package-data]
+"shepherd.data.templates" = ["*.md"]
+"shepherd.data.skills" = ["*.md"]
+"shepherd.data.skills.operator" = ["*.md"]
 
 [tool.setuptools.dynamic]
 version = { attr = "shepherd.__version__" }

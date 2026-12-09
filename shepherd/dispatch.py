@@ -1057,6 +1057,12 @@ def scan_once(cfg, from_start=False):
     st = _load_state(cfg)
     _apply_read_marks(cfg, st)
     rows = [r for r in registry.load(cfg) if r["state"] in LIVE]
+    # A row that `status` / `up` turned to done between two passes is no longer live, but the
+    # lines it wrote since the last pass (its done line among them) are still unread. Scan such a
+    # row once more: it has an offset from a pass made while it was live and its log is longer
+    # than that offset. Once read up to the end it drops out again.
+    tail_rows = [r for r in registry.load(cfg) if r["state"] == "done" and r["log_path"]
+                 and "%s\t%s" % (r["name"], r["log_path"]) in st["offsets"]]
     log_timeout = float(ic.get("log_timeout", 5) or 0)
     budget = float(ic.get("pass_budget", 60) or 0)
     t0 = time.time()
@@ -1066,6 +1072,14 @@ def scan_once(cfg, from_start=False):
     shared = shared_logs(rows)
     quiet_names = {r["name"] for r in rows if r["role"] == cfg["operator"]["role"]}
     out, missing = [], []
+    tails = set()
+    for r in tail_rows:
+        try:
+            if os.path.getsize(r["log_path"]) > st["offsets"]["%s\t%s" % (r["name"], r["log_path"])]:
+                tails.add(r["name"])
+        except OSError:
+            pass
+    rows += [r for r in tail_rows if r["name"] in tails]
     for r in rows:
         mine = ids_re(cfg, r["name"]) if r["log_path"] and os.path.abspath(r["log_path"]) in shared else None
         ours = (lambda s: True) if mine is None else (lambda s, rx=mine: bool(rx.search(s)))

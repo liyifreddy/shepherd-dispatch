@@ -18,9 +18,9 @@
 
 ## 上手三步
 
-1. **装**：`pip install .`（Python ≥ 3.9，零依赖），再装 Claude Code 的总务技能：
-   `mkdir -p ~/.claude/skills/shepherd-operator && cp skills/operator/SKILL.md ~/.claude/skills/shepherd-operator/`
-   （OpenCode / Codex 见 [`skills/README.md`](skills/README.md)）。
+1. **装**：`pip install shepherd-dispatch`（Python ≥ 3.9，零依赖），再装 Claude Code 的总务技能：
+   `shepherd skill install`（拷到 `~/.claude/skills/shepherd-operator`；OpenCode / Codex 见
+   [`skills/README.md`](skills/README.md)，`shepherd skill path` 给出技能所在位置）。从本仓装：改用 `pip install .`。
 2. **`shepherd op`**。第一次（还没有配置）先问语言（English、中文、Deutsch），列出本机找到的 agent 工具
    （装没装、能不能跑、登没登录、shepherd 能拿它做什么），再起**总务**（一个 code agent）带你配：用来干什么、
    项目和日志放哪、要几个指挥各管什么、干活的角色各用哪个工具和模型、一次最多开几个。它按你的语言写配置、
@@ -33,7 +33,7 @@
 ## 手动用（不经总务）
 
 ```bash
-pip install .
+pip install shepherd-dispatch      # 从本仓装：pip install .
 mkdir -p ~/.config/shepherd && cat > ~/.config/shepherd/config.json <<'JSON'
 {"roles": {"lead":   {"tool": "claude",   "model": "opus",   "effort": "medium"},
            "worker": {"tool": "claude",   "model": "sonnet", "effort": "medium"},

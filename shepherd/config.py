@@ -386,6 +386,17 @@ def preset(over):
     return i18n.PACKS[lang]["config"]
 
 
+def data_path(*parts):
+    """A file shipped with shepherd (templates/..., skills/...): inside the installed package
+    (shepherd/data/), else at the top of a source checkout."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (os.path.join(here, "data"), os.path.dirname(here)):
+        p = os.path.join(base, *parts)
+        if os.path.exists(p):
+            return p
+    return os.path.join(here, "data", *parts)
+
+
 def find_file(explicit=None):
     for p in (explicit, os.environ.get("SHEPHERD_CONFIG"), "~/.config/shepherd/config.json",
               ".shepherd/config.json"):

@@ -1,11 +1,12 @@
 # Skills
 
 `operator/` is the skill for the **operator**: the code agent that runs shepherd for you
-(starts, messages, relays, watches, resumes, hands over). One text, two shells:
+(starts, messages, relays, watches, resumes, hands over). It ships with the package; `shepherd skill path`
+prints where. One text, two shells:
 
 | tool | file | install |
 |---|---|---|
-| Claude Code | `operator/SKILL.md` | `mkdir -p ~/.claude/skills/shepherd-operator && cp skills/operator/SKILL.md ~/.claude/skills/shepherd-operator/` (or into `<project>/.claude/skills/`) |
+| Claude Code | `operator/SKILL.md` | `shepherd skill install` (copies it to `~/.claude/skills/shepherd-operator`; `--dest <project>/.claude/skills/shepherd-operator` for one project) |
 | OpenCode | `operator/AGENTS.md` | append it to the `AGENTS.md` in the operator's working directory (`operator.cwd`) or `~/.config/opencode/AGENTS.md` |
 | Codex | `operator/AGENTS.md` | append it to the `AGENTS.md` in the operator's working directory or `~/.codex/AGENTS.md` |
 

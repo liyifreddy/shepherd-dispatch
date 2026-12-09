@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import time
+from . import config
 
 
 # Filled in by `eod --handover`; {name} {mmdd} {date} {log} stay for `op` to fill on the day it starts.
@@ -27,8 +28,7 @@ def checklist_path(cfg):
     p = cfg["operator"].get("handover_checklist")
     if p:
         return os.path.expanduser(p)
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates",
-                        "handover-operator.md")
+    return config.data_path("templates", "handover-operator.md")
 
 
 def log_handed_over(cfg, path, read_status):

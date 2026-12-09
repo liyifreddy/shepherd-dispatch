@@ -1081,8 +1081,39 @@ def cmd_backfill(cfg, a):
 
 
 # ---------------------------------------------------------------- up / attach / doctor
+def cmd_skill(cfg, a):
+    """skill install: copy the operator skill shipped with shepherd to ~/.claude/skills/shepherd-operator.
+    skill path: print where the shipped skill is (for OpenCode / Codex, append its AGENTS.md)."""
+    src = config.data_path("skills", "operator")
+    if a.action == "path":
+        print(src)
+        return 0
+    if not os.path.isfile(os.path.join(src, "SKILL.md")):
+        print("shipped skill not found at %s" % src, file=sys.stderr)
+        return 1
+    dst = os.path.expanduser(a.dest or "~/.claude/skills/shepherd-operator")
+    if os.path.exists(dst):
+        same = all(os.path.isfile(os.path.join(dst, f)) and
+                   open(os.path.join(src, f), "rb").read() == open(os.path.join(dst, f), "rb").read()
+                   for f in os.listdir(src) if os.path.isfile(os.path.join(src, f)))
+        if same:
+            print("already installed, same as shipped: %s" % dst)
+            return 0
+        if not a.force:
+            print("%s exists and differs from the shipped skill; left as it is (--force backs it up and replaces it)"
+                  % dst)
+            return 0
+        bak = "%s.bak-%s" % (dst, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+        os.rename(dst, bak)
+        print("backed up the old one to %s" % bak)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "__init__.py"))
+    print("installed the operator skill: %s" % dst)
+    return 0
+
+
 def skill_path():
-    for p in (os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "operator", "SKILL.md"),
+    for p in (config.data_path("skills", "operator", "SKILL.md"),
               os.path.expanduser("~/.claude/skills/shepherd-operator/SKILL.md")):
         if os.path.isfile(p):
             return p
@@ -1642,8 +1673,8 @@ def cmd_doctor(cfg, a):
     line(True if any(os.path.isfile(p) for p in sk) else None,
          "operator skill for Claude Code: %s" % ("installed" if any(os.path.isfile(p) for p in sk) else "not installed"),
          None if any(os.path.isfile(p) for p in sk) else
-         "see skills/README.md (Claude Code: copy skills/operator to ~/.claude/skills/shepherd-operator; "
-         "OpenCode / Codex: append skills/operator/AGENTS.md to the operator's AGENTS.md)")
+         "run `shepherd skill install` (Claude Code); OpenCode / Codex: append %s to the operator's AGENTS.md"
+         % config.data_path("skills", "operator", "AGENTS.md"))
     if cfg["inbox"].get("stop_hook", True) and cfg["roles"].get(op.get("role"), {}).get("tool") == "claude":
         found = stop_hook_files(cfg)
         line(True if found else None, "operator Stop hook (holds the operator while no `inbox --wake` waits): %s"
@@ -2092,6 +2123,12 @@ def parser():
     s = sub.add_parser("doctor", help="check tmux, agent CLIs, config, state dir, operator skill")
     s.set_defaults(fn=cmd_doctor)
 
+    s = sub.add_parser("skill", help="install the operator skill for Claude Code (or print where it is)")
+    s.add_argument("action", choices=["install", "path"])
+    s.add_argument("--dest", help="where to install (default ~/.claude/skills/shepherd-operator)")
+    s.add_argument("--force", action="store_true", help="replace a different copy (the old one is backed up)")
+    s.set_defaults(fn=cmd_skill)
+
     s = sub.add_parser("start", help="start a session in a tmux window and register it")
     common(s)
     s.add_argument("--wait", type=int, help="seconds to wait for the session file (default start.wait_seconds)")
@@ -2221,7 +2258,7 @@ def parser():
 
 
 # Never start the background inbox: inbox itself, setup, and what sessions run to report.
-NO_AUTOSTART = ("inbox", "init", "stamp", "notify", "check", "hook")
+NO_AUTOSTART = ("inbox", "init", "stamp", "notify", "check", "hook", "skill")
 
 
 def inside_worker(cfg):
