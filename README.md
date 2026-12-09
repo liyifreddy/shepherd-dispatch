@@ -2,6 +2,8 @@
 
 English · [中文](README.zh-CN.md) · [Deutsch](README.de.md)
 
+[![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
+
 **A session ledger and courier for one person running a crowd of AI coding sessions in terminals.**
 You say which *role* a session plays; shepherd starts the right tool with the right model in a tmux
 window, records the tool's native session id and the model that actually answered, delivers your

@@ -2,6 +2,8 @@
 
 [English](README.md) · [中文](README.zh-CN.md) · Deutsch
 
+[![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
+
 > Entwurf – noch nicht gegengelesen.
 
 **Sitzungsregister und Bote für eine Person, die viele KI-Coding-Sitzungen in Terminals führt.**

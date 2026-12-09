@@ -2,6 +2,8 @@
 
 [English](README.md) · 中文 · [Deutsch](README.de.md)
 
+[![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
+
 **一个人带一群终端 AI 会话时用的会话台账 + 投递员。**
 你说这个会话是哪个*角色*，shepherd 用对应的工具和模型在 tmux 窗口里起它，记下工具自己的原生会话 id 和实际回话的模型；替你把话送进会话并核实收到；把各会话日志里的状态行和请求收进一个收件箱；机器重启后一条命令把会话都接回来。
 

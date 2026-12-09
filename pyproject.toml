@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,16 +7,31 @@ name = "shepherd-dispatch"
 dynamic = ["version"]
 description = "A ledger and launcher for the AI coding sessions one person runs in tmux: start by role, verify, track status, close, end-of-day list."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 authors = [{ name = "liyifreddy" }]
 keywords = ["multi-agent", "claude-code", "opencode", "tmux", "sessions"]
+dependencies = []
 classifiers = [
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
-  "License :: OSI Approved :: MIT License",
+  "Intended Audience :: Developers",
   "Operating System :: POSIX",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development",
 ]
+
+[project.urls]
+Homepage = "https://github.com/liyifreddy/shepherd-dispatch"
+Issues = "https://github.com/liyifreddy/shepherd-dispatch/issues"
+Changelog = "https://github.com/liyifreddy/shepherd-dispatch/blob/master/CHANGELOG.md"
 
 [project.scripts]
 shepherd = "shepherd:main"
