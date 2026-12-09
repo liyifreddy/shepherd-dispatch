@@ -9,7 +9,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_dispatch import D  # noqa: E402
-from shepherd import config, registry  # noqa: E402
+from shepherd import config, dispatch, registry  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -28,6 +28,28 @@ class TestDoneBetweenPasses(D):
         self.sh("status")
         self.sh("inbox", "--once")
         self.assertEqual(self.inbox().count("done · delivered x"), 1, self.inbox())
+
+    def test_done_long_before_the_upgrade_is_not_reported(self):
+        """State written by a version without st["live"]: a row that went done long ago, with
+        unread lines past its offset, stays quiet through status / up / inbox."""
+        log = self.reg("w3")
+        self.write(log, "[status 09:00] running · a\n")
+        self.sh("inbox", "--once")
+        self.write(log, "[status 09:30] done · long ago\n")
+        self.sh("status")
+        self.assertEqual(registry.find(self.rows(), "w3")["state"], "done")
+        cfg = config.load()
+        st = dispatch._load_state(cfg)
+        st.pop("live", None)                     # as the old code left it
+        dispatch._save_state(cfg, st)
+        before = self.inbox()
+        self.sh("status")
+        self.sh("up")
+        self.sh("inbox", "--once")
+        self.sh("status")
+        self.sh("inbox", "--once")
+        self.assertEqual(self.inbox(), before)
+        self.assertNotIn("long ago", self.inbox())
 
     def test_old_done_rows_are_not_read_again(self):
         log = self.reg("w2", state="done")

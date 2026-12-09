@@ -1059,9 +1059,13 @@ def scan_once(cfg, from_start=False):
     rows = [r for r in registry.load(cfg) if r["state"] in LIVE]
     # A row that `status` / `up` turned to done between two passes is no longer live, but the
     # lines it wrote since the last pass (its done line among them) are still unread. Scan such a
-    # row once more: it has an offset from a pass made while it was live and its log is longer
-    # than that offset. Once read up to the end it drops out again.
+    # row once more, only when the previous pass saw it live (st["live"]) and its log is longer
+    # than the offset read then. Rows done before that pass (also all rows done before the first
+    # pass that keeps st["live"]) are never read again.
+    was_live = set(st.get("live") or [])
+    st["live"] = ["%s\t%s" % (r["name"], r["log_path"]) for r in rows if r["log_path"]]
     tail_rows = [r for r in registry.load(cfg) if r["state"] == "done" and r["log_path"]
+                 and "%s\t%s" % (r["name"], r["log_path"]) in was_live
                  and "%s\t%s" % (r["name"], r["log_path"]) in st["offsets"]]
     log_timeout = float(ic.get("log_timeout", 5) or 0)
     budget = float(ic.get("pass_budget", 60) or 0)
