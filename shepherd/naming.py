@@ -17,8 +17,17 @@ class MakeNameError(ValueError):
     pass
 
 
-def _mk(cfg):
-    return dict(cfg["naming"].get("make") or {})
+def _mk(cfg, line=None):
+    """naming.make, with naming.make.lines[<line>] laid over it when that line has its own rule."""
+    mk = dict(cfg["naming"].get("make") or {})
+    own = (mk.pop("lines", None) or {}).get(line) if line is not None else None
+    mk.pop("lines", None)
+    mk.update(own or {})
+    return mk
+
+
+def _wrap(mk):
+    return int(mk.get("round_wrap") or 0)
 
 
 def suffix_for(cfg, tool):
@@ -40,6 +49,8 @@ def _index(mk, m):
     if g.get("l1"):
         return letters.index(g["l1"])
     rnd = letters.index(g["ld"]) + 2 if g.get("ld") else int(g["r"])
+    if _wrap(mk) and not g.get("ld") and rnd < 2:
+        rnd += _wrap(mk)        # round_wrap 10: "A0" is round 10, "A1" round 11
     return (rnd - 1) * len(letters) + letters.index(m.group("l2")) if rnd >= 2 else letters.index(m.group("l2"))
 
 
@@ -49,7 +60,8 @@ def letter_at(mk, i):
     if rnd == 0:
         return letters[pos]
     lead = letters[rnd - 1] if rnd - 1 < len(letters) else "?"
-    return (mk.get("round_format") or "{letter}{round}").format(letter=letters[pos], round=rnd + 1, lead=lead)
+    shown = (rnd + 1) % _wrap(mk) if _wrap(mk) else rnd + 1
+    return (mk.get("round_format") or "{letter}{round}").format(letter=letters[pos], round=shown, lead=lead)
 
 
 def _name_re(mk, fields):
@@ -76,7 +88,7 @@ def _name_re(mk, fields):
 
 
 def fields_for(cfg, line, card, desc, tool=None, when=None):
-    mk = _mk(cfg)
+    mk = _mk(cfg, line)
     d = when or datetime.datetime.now().astimezone()
     tool = tool or mk.get("default_tool") or "claude"
     num = "".join(re.findall(r"\d+", card or ""))
@@ -87,8 +99,11 @@ def fields_for(cfg, line, card, desc, tool=None, when=None):
 
 
 def next_name(cfg, rows, line, card, desc, tool=None, when=None):
-    """-> the next free name. Raises MakeNameError with the reason when one cannot be made."""
-    mk = _mk(cfg)
+    """-> the next free name. Raises MakeNameError with the reason when one cannot be made.
+
+    With round_wrap the shown round repeats (…, Z9, A0, …), so the highest letter cannot be told
+    from the names alone: the next one follows the line's most recently registered name instead."""
+    mk = _mk(cfg, line)
     tpl = mk.get("template") or ""
     if "{letter" not in tpl:
         raise MakeNameError("naming.make.template has no {letter}: %r" % tpl)
@@ -103,7 +118,10 @@ def next_name(cfg, rows, line, card, desc, tool=None, when=None):
     rx = _name_re(mk, f)
     seen = [_index(mk, m) for r in rows for m in [rx.match(r["name"])] if m]
     taken = {r["name"] for r in rows}
-    i = max(seen) + 1 if seen else 0
+    if _wrap(mk):
+        i = seen[-1] + 1 if seen else 0
+    else:
+        i = max(seen) + 1 if seen else 0
     from .handover import fill
     while True:
         name = fill(tpl, dict(f, letter=letter_at(mk, i)))

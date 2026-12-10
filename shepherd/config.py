@@ -79,6 +79,10 @@ DEFAULTS = {
         # {letter} {round} ("A2" ... "Z2", then "A3" ...), or {lead} {letter} for "AA" ... "AZ", "BA" ... scope "line": the sequence never restarts for a
         # line; "day": it restarts every day. The next letter is the one after the highest found among
         # registered names (reserved ones too).
+        # round_wrap N: the shown round is round % N ("Z9" is followed by "A0", then "A1" ...); the next
+        # letter then follows the line's most recently registered name.
+        # lines: {"<line>": {...}} lays its own keys over these for that --line only, e.g.
+        # {"R": {"round_wrap": 10}}; other lines keep the rule above.
         "make": {
             "template": "{line}{letter}-{mmdd}-{card}-{desc}",
             "letters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",

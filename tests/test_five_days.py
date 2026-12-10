@@ -333,6 +333,48 @@ class TestName(Base):
         self.assertIn("started w5 (card -)", self.out)
 
 
+    def test_a_line_with_its_own_rule_and_a_wrapping_round(self):
+        mk = {"template": "{line}{letter}-{mmdd}-ab{num}-{desc}-{suffix}", "num_width": 3,
+              "lines": {"R": {"round_wrap": 10}}}
+        self.write_config({"naming": {"pattern": "", "tool_suffix": {"claude": "cc"}, "make": mk}})
+        mmdd = time.strftime("%m%d")
+        self.add("RY9-1208-ab200-x-cc", "RZ9-1208-ab201-x-cc", "RA0-1209-ab202-x-cc", "RO0-1209-ab216-x-cc",
+                 "RP0-1209-ab217-x-cc")
+        self.assertEqual(self.sh("name", "--line", "R", "--card", "218", "--desc", "q"), 0, self.err)
+        self.assertEqual(self.out.strip(), "RQ0-%s-ab218-q-cc" % mmdd)     # after the latest, not "RA10"
+        self.add("RZ0-1210-ab230-x-cc")
+        self.assertEqual(self.sh("name", "--line", "R", "--card", "231", "--desc", "q"), 0, self.err)
+        self.assertEqual(self.out.strip(), "RA1-%s-ab231-q-cc" % mmdd)
+        self.add("TZ9-1101-ab001-x-cc", "TA2-1101-ab002-x-cc")              # other lines keep the default
+        self.assertEqual(self.sh("name", "--line", "T", "--card", "3", "--desc", "q"), 0, self.err)
+        self.assertEqual(self.out.strip(), "TA10-%s-ab003-q-cc" % mmdd)
+
+    def test_start_auto_with_a_missing_or_empty_prompt_reserves_nothing(self):
+        p = os.path.join(self.t, "gone.md")
+        self.assertEqual(self.sh("start", "--role", "lead", "--name", "auto", "--line", "T", "--card", "042",
+                                 "--desc", "x", "--prompt", p, "--cwd", self.work), 2)
+        self.assertIn("prompt file not found: %s" % p, self.err)
+        open(p, "w").write("  \n")
+        self.assertEqual(self.sh("start", "--role", "lead", "--name", "auto", "--line", "T", "--card", "042",
+                                 "--desc", "x", "--prompt", p, "--cwd", self.work), 2)
+        self.assertIn("prompt file is empty: %s" % p, self.err)
+        self.assertEqual(self.rows(), [])
+        self.assertFalse([c for c in self.tmux_calls() if c[0] in ("new-session", "new-window")])
+        open(p, "w").write("You are {name}, new.\n")                     # no log: fails after reserving
+        self.assertEqual(self.sh("start", "--role", "lead", "--name", "auto", "--line", "T", "--card", "042",
+                                 "--desc", "x", "--prompt", p, "--cwd", self.work), 2)
+        self.assertEqual(self.rows(), [])                                  # the name was given back
+        log = os.path.join(self.t, "l.md")
+        open(p, "w").write("You are {name}, new.\nLog: %s\n" % log)
+        self.assertEqual(self.sh("start", "--role", "lead", "--name", "auto", "--line", "T", "--card", "042",
+                                 "--desc", "x", "--prompt", p, "--cwd", self.work), 0, self.err)
+        self.assertIn("started TA-", self.out)                             # not TB: A was not burnt
+
+    def tmux_calls(self):
+        f = os.environ["FAKE_TMUX_CALLS"]
+        return [json.loads(l) for l in open(f)] if os.path.exists(f) else []
+
+
 # ---------------------------------------------------------------- 6 stamp / notify
 class TestStampNotify(D):
     def test_stamp_prints_a_line_status_reads_back(self):

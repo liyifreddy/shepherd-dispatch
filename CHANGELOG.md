@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `naming.make.lines`: a line can have its own naming rule laid over `naming.make`; `round_wrap` lets
+  the round digit wrap (`Z9`, `A0`, `A1` ...), the next letter then following the line's latest name.
+
+### Fixed
+- `start --name auto` checks the prompt file before reserving a name: a missing or empty file stops it
+  with the file named and exit 2, and a start that fails after reserving gives the name back.
+
 ## 0.1.0 (2026-12-09)
 
 First public release.

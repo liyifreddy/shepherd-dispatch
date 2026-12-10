@@ -89,6 +89,25 @@ def read_status(cfg, path, anywhere=False):
 
 
 # ---------------------------------------------------------------- input checks
+def prompt_unusable(path):
+    """-> why the prompt file cannot be used (missing, unreadable or empty), or ""."""
+    if not os.path.isfile(path):
+        return "prompt file not found: %s" % path
+    try:
+        with open(path, encoding="utf-8") as f:
+            if not f.read().strip():
+                return "prompt file is empty: %s" % path
+    except (OSError, UnicodeDecodeError) as e:
+        return "prompt file cannot be read (%s): %s" % (e, path)
+    return ""
+
+
+def drop_reserved(cfg, name):
+    """A start with --name auto failed: give the reserved name back, so the next one is not skipped."""
+    with registry.locked(cfg) as rows:
+        rows[:] = [r for r in rows if not (r["name"] == name and r["state"] == "reserved")]
+
+
 def check_inputs(cfg, a, tool):
     """Shared checks for start and run. -> (problems, prompt text, log path)."""
     bad = []
@@ -327,7 +346,12 @@ def cmd_start(cfg, a):
     if why:
         err(why, "nothing started.")
         return 2
+    auto = a.name == "auto" and not a.dry_run
     if a.name == "auto":
+        why = prompt_unusable(a.prompt)
+        if why:
+            err(why, "nothing started, no name reserved.")
+            return 2
         try:
             if a.dry_run:
                 a.name = naming.next_name(cfg, registry.load(cfg), a.line, a.card, a.desc, role["tool"])
@@ -372,6 +396,8 @@ def cmd_start(cfg, a):
         except NotImplementedError as e:
             bad.append(str(e))
     if bad:
+        if auto:
+            drop_reserved(cfg, a.name)
         err(*bad)
         err("nothing started.")
         return 2
