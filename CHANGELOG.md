@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-12)
 
 ### Added
 - `naming.make.lines`: a line can have its own naming rule laid over `naming.make`; `round_wrap` lets
