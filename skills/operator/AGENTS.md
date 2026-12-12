@@ -109,10 +109,16 @@ Every start comes from a numbered request (section 3) or the user. Steps:
    logged in with `opencode auth login`); Codex takes `-m <model>` (headless with `shepherd run`).
 2. **Name**: let shepherd make it from `naming.make`: `shepherd start --name auto --line <line> --card
    <card> --desc <short>` (or `shepherd name --line ... --reserve` first, when the name must be known
-   before the start). Never number names by hand.
+   before the start). Never number names by hand. To take the name in a script, add `--print-name`:
+   stdout is then the name alone, one line (empty when nothing started; messages go to stderr), so
+   never cut it out of other output. A name reserved but never started: `shepherd name --release
+   <name>` (only a reserved row; it stays in the registry as released). `shepherd doctor` lists names
+   reserved more than 24 hours ago.
 3. **Prompt** = first line `You are {name}` (or the configured `prompt.first_line`; `{name}` is filled
    in), the card path, `Log: <path>`. The fixed tail (`prompt.footer`) is added by `start`; do not copy
-   an old tail into the prompt.
+   an old tail into the prompt. `start` reads the log path from the prompt only in the form
+   `prompt.log_re` matches (by default a `Log: <path>` line); a path written any other way (another
+   language, inside a sentence) is not seen. Pass it as `--log <path>`: always safe, and it wins.
 4. **Memory before count**: start only if the machine has room (e.g. `dingo-pack who --gate`, `free -m`);
    leave a gap between two starts.
 5. `shepherd start --role <role> --name <name> --prompt <file> --cwd <dir>` (dry run with `-n` first

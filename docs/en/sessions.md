@@ -124,7 +124,13 @@ line, one resume asking for it. `shepherd ls --md` prints the registry as a Mark
   is the one after the highest already registered for that line (`scope: "day"` restarts daily); after
   the last of `letters` comes round 2 in `round_format` (`A2` … `Z2`, `A3` …; or `{lead}{letter}`: `AA` … `AZ`, `BA` …). `--reserve` holds the name
   in the registry (state `reserved`), so two operators starting at once never take the same one; `-n`
-  only prints. The made name must match `naming.pattern`.
+  only prints. The made name must match `naming.pattern`. `shepherd name --release <name>` gives back a
+  reserved name that was never started: the row stays as `released` (a record; the name is not handed
+  out again); only a `reserved` row can be released. `shepherd doctor` lists names reserved more than
+  24 hours ago.
+- `--print-name` (on `name` and `start`): stdout is the name alone, one line, once it is real (for
+  `start`: the session was started; the exit code still says whether it was verified); nothing on stdout
+  when nothing started, and every other message on stderr. For scripts that need the name.
 - `start --name auto --line … --card … --desc …` does the same, and `{name}` in the prompt file is filled
   in (also with a given name); the prompt really sent is kept in `<state_dir>/prompts/`. After a verified
   start it prints `start.started_msg` ("started <name> (card <card>)"), a line to pass on.

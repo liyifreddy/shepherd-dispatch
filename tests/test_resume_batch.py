@@ -88,6 +88,60 @@ class Batch(BaseResume):
         self.assertEqual(self.out.count("send verified"), 2, self.out)
         self.assertEqual([d["result"] for d in self.deliveries()], ["verified", "verified"])
 
+    def _resume_send(self, names):
+        with open(os.environ["FAKE_TMUX_STATE"]) as f:
+            st0 = json.load(f)
+        self.reboot()
+        from shepherd import cli
+        tr = {}
+        for n in names:
+            sess, win = cli.tmux_names(config.load(), n)
+            tr["%s:%s" % (sess, win)] = st0["_transcripts"]["agents:" + n]
+        with open(os.environ["FAKE_TMUX_STATE"], "w") as f:
+            json.dump({"_transcripts": tr}, f)
+        msg = os.path.join(self.t, "msg.md")
+        with open(msg, "w", encoding="utf-8") as f:
+            f.write("one line after the resume\n")
+        return self.sh("resume", *names, "--send", msg)
+
+    def test_box_drawn_after_the_wait_still_gets_the_message(self):
+        # a resumed session (seen with opencode) draws its input box late: the wait ends without seeing it,
+        # and --send then delivers the same way `send` does instead of leaving it to a human
+        self.reg("late1")
+        os.environ["FAKE_TMUX_BOX_LATE"] = "100000"
+        self.cfg(resume={"verify_seconds": 0.3})
+        try:
+            code = self._resume_send(["late1"])
+        finally:
+            del os.environ["FAKE_TMUX_BOX_LATE"]
+        self.assertEqual(code, 0, self.out + self.err)
+        self.assertIn("input box not seen", self.out)
+        self.assertRegex(self.out, r"send late\d · verified")
+        self.assertEqual([d["result"] for d in self.deliveries()], ["verified"])
+
+    def test_box_drawn_late_inside_the_wait_is_ready(self):
+        self.reg("late2")
+        os.environ["FAKE_TMUX_BOX_LATE"] = "3"
+        try:
+            code = self._resume_send(["late2"])
+        finally:
+            del os.environ["FAKE_TMUX_BOX_LATE"]
+        self.assertEqual(code, 0, self.out + self.err)
+        self.assertNotIn("input box not seen", self.out)
+        self.assertRegex(self.out, r"send late\d · verified")
+
+    def test_box_never_seen_and_send_fails_is_not_ok(self):
+        self.reg("late3")
+        os.environ["FAKE_TMUX_BOX_LATE"] = "100000"
+        os.environ["FAKE_TMUX_SUBMIT"] = "never"
+        self.cfg(resume={"verify_seconds": 0.3})
+        try:
+            code = self._resume_send(["late3"])
+        finally:
+            del os.environ["FAKE_TMUX_BOX_LATE"], os.environ["FAKE_TMUX_SUBMIT"]
+        self.assertEqual(code, 3, self.out + self.err)
+        self.assertNotIn("send verified", self.out)
+
     def test_window_that_dies_is_not_resumed(self):
         self.reg("x1")
         self.reboot()

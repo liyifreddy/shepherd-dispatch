@@ -85,7 +85,8 @@ shepherd start --role worker --name A-1118-ab001-parser-cc --prompt card-ab001.m
 
 ## 名字、起跑话占位、固定结尾
 
-- `shepherd name --line B --card 042 --desc parser [--reserve]` 按 `naming.make.template`（字段 `{line} {letter} {mmdd} {date} {card} {num} {desc} {suffix}`）打出下一个名字。字母取这条线已登记的最大字母的下一个（`scope: "day"` 每天重来）；`letters` 用完接第 2 轮，按 `round_format`（`A2` … `Z2`、`A3` …；写 `{lead}{letter}` 则是 `AA` … `AZ`、`BA` …）。`--reserve` 在登记表里占住（状态 `reserved`），两个同时起不会撞名；`-n` 只打印。排出的名字必须过 `naming.pattern`。
+- `shepherd name --line B --card 042 --desc parser [--reserve]` 按 `naming.make.template`（字段 `{line} {letter} {mmdd} {date} {card} {num} {desc} {suffix}`）打出下一个名字。字母取这条线已登记的最大字母的下一个（`scope: "day"` 每天重来）；`letters` 用完接第 2 轮，按 `round_format`（`A2` … `Z2`、`A3` …；写 `{lead}{letter}` 则是 `AA` … `AZ`、`BA` …）。`--reserve` 在登记表里占住（状态 `reserved`），两个同时起不会撞名；`-n` 只打印。排出的名字必须过 `naming.pattern`。`shepherd name --release <名>` 把占了没起的名字还回去：那行留着、状态改成 `released`（留记录，名字不再发出去）；只有 `reserved` 行能还。`shepherd doctor` 列出占了超过 24 小时的名字。
+- `--print-name`（`name`、`start` 都有）：stdout 只打一行正式名，名字成真才打（`start` 是窗口起了；核没核到仍看退出码）；什么都没起 stdout 就是空的，其余话都走 stderr。给要拿名字的脚本用。
 - `start --name auto --line … --card … --desc …` 同效；起跑话文件里的 `{name}` 会填上（给了名字也填），实际发出的起跑话存在 `<state_dir>/prompts/`。核到后打印 `start.started_msg`（「started <名>（card <号>）」），可以原样转回去。
 - `prompt.footer`（文件）和 `prompt.footer_text` 接到每份起跑话末尾（填 `{name}`、`{log}`）；起跑话里已经有同样内容、或含 `prompt.footer_skip_if` 里的任一句时不接。状态行规矩、怎么叫总务写在这里一次，不用每份起跑话都写。
 - `start`、`resume` 给会话设 `SHEPHERD_NAME`，`stamp`、`notify` 用它。

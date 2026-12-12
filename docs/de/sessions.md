@@ -87,6 +87,11 @@ konfiguriert, nehmen sie das aktuelle und sagen es. `resume` öffnet jede Sitzun
   `naming.make.template` aus. Der Buchstabe folgt auf den höchsten bereits registrierten der Linie
   (`scope: "day"`: täglich neu); nach dem letzten aus `letters` kommt Runde 2 nach `round_format`
   (`A2` … `Z2`, `A3` …; mit `{lead}{letter}`: `AA` … `AZ`, `BA` …). `--reserve` hält den Namen im Register (Zustand `reserved`); `-n` gibt nur aus.
+  `shepherd name --release <Name>` gibt einen reservierten, nie gestarteten Namen zurück (die Zeile bleibt
+  als `released` stehen; der Name wird nicht wieder vergeben). `shepherd doctor` listet Namen, die länger
+  als 24 Stunden reserviert sind.
+- `--print-name` (bei `name` und `start`): stdout enthält nur den Namen, eine Zeile, sobald er gilt
+  (bei `start`: die Sitzung wurde gestartet); nichts, wenn nichts gestartet wurde; alles andere auf stderr.
 - `start --name auto --line … --card … --desc …` tut dasselbe; `{name}` in der Prompt-Datei wird ersetzt,
   der tatsächlich gesendete Prompt liegt in `<state_dir>/prompts/`. Nach erfolgreichem Start steht
   `start.started_msg` („started <Name> (card <Karte>)“) da.

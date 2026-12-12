@@ -370,6 +370,52 @@ class TestName(Base):
                                  "--desc", "x", "--prompt", p, "--cwd", self.work), 0, self.err)
         self.assertIn("started TA-", self.out)                             # not TB: A was not burnt
 
+    def test_release_a_reserved_name_and_doctor_lists_old_ones(self):
+        self.assertEqual(self.sh("name", "--line", "T", "--card", "1", "--desc", "a", "--reserve"), 0)
+        held = self.out.strip()
+        self.add("TB-1101-ab002-x-cc")                                    # closed: cannot be released
+        with registry.locked(config.load()) as rows:
+            rows.append({k: "" for k in registry.FIELDS} | {"name": "TC-1101-ab003-x-cc", "state": "reserved",
+                                                           "started": "2026-11-01T10:00:00+01:00"})
+        self.sh("doctor")
+        self.assertIn("TC-1101-ab003-x-cc", self.out)                     # older than 24 h
+        self.assertNotIn(held, self.out)                                  # just now: not listed
+        self.assertEqual(self.sh("name", "--release", "TB-1101-ab002-x-cc"), 2)
+        self.assertIn("not reserved", self.err)
+        self.assertEqual(self.sh("name", "--release", "nobody"), 2)
+        self.assertEqual(self.sh("name", "--release", "TC-1101-ab003-x-cc", "-n"), 0)
+        self.assertEqual(self.row("TC-1101-ab003-x-cc")["state"], "reserved")
+        self.assertEqual(self.sh("name", "--release", "TC-1101-ab003-x-cc"), 0, self.err)
+        r = self.row("TC-1101-ab003-x-cc")
+        self.assertEqual(r["state"], "released")                          # the row stays, as a record
+        self.assertIn("released", r["note"])
+        self.assertTrue(r["ended"])
+        self.assertEqual(self.sh("name", "--release", "TC-1101-ab003-x-cc"), 2)   # only once
+        self.sh("doctor")
+        self.assertNotIn("TC-1101-ab003-x-cc", self.out)
+        self.assertEqual(self.sh("ls"), 0)
+        self.assertNotIn("TC-1101-ab003-x-cc", self.out)
+        self.assertEqual(self.sh("name", "--line", "T", "--card", "4", "--desc", "a"), 0)
+        self.assertTrue(self.out.strip().startswith("TD-"))               # a released name is not handed out again
+
+    def test_print_name_for_scripts(self):
+        self.assertEqual(self.sh("name", "--line", "T", "--card", "7", "--desc", "a", "--print-name"), 0)
+        self.assertEqual(self.out, "TA-%s-ab007-a-cc\n" % time.strftime("%m%d"))
+        log = os.path.join(self.t, "logs", "{name}.md")
+        p = os.path.join(self.t, "p.md")
+        open(p, "w", encoding="utf-8").write("You are {name}, new.\n")
+        self.assertEqual(self.sh("start", "--role", "lead", "--name", "auto", "--line", "T", "--card", "042",
+                                 "--desc", "x", "--prompt", p, "--cwd", self.work, "--print-name"), 2)
+        self.assertEqual(self.out, "")                                    # failed: stdout empty
+        self.assertIn("no log path", self.err)
+        self.assertEqual(self.sh("start", "--role", "lead", "--name", "auto", "--line", "T", "--card", "042",
+                                 "--desc", "x", "--prompt", p, "--cwd", self.work, "--print-name", "--log", log), 0,
+                         self.err)
+        name = "TA-%s-ab042-x-cc" % time.strftime("%m%d")
+        self.assertEqual(self.out, name + "\n")                           # only the name
+        self.assertIn("started %s" % name, self.err)                      # the rest went to stderr
+        self.assertEqual(self.row(name)["state"], "running")
+
     def tmux_calls(self):
         f = os.environ["FAKE_TMUX_CALLS"]
         return [json.loads(l) for l in open(f)] if os.path.exists(f) else []

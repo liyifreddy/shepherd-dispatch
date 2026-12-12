@@ -46,7 +46,8 @@ shepherd resume --all-live -n
   fortgesetzt (Exit 5). Dann öffnen sich die Sitzungen in Wellen zu `resume.parallel` (Standard 4,
   `--parallel`), `resume.gap_seconds` (Standard 3, `--gap`) auseinander; jede Welle wird geprüft (das
   Eingabefeld des Werkzeugs erscheint binnen `resume.verify_seconds`), bevor die nächste startet.
-  `--send DATEI` schickt jedem bereiten Fenster dieselbe Nachricht, geprüft wie `shepherd send`. Am Ende
+  `--send DATEI` schickt jedem geöffneten Fenster dieselbe Nachricht wie `shepherd send` (auch wenn das
+  Eingabefeld nicht rechtzeitig erkannt wurde; send lehnt getippten Text weiter ab und prüft das Transkript). Am Ende
   eine Tabelle: Name · fortgesetzt / nicht fortgesetzt · Fenster · Grund. `--max N` begrenzt weiter einen
   Aufruf (`resume.max_batch`, 0 = alle).
 - Bevor ein Fenster öffnet, gilt sein Log bis zum aktuellen Ende als gelesen (mit den Fingerabdrücken

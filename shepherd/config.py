@@ -363,7 +363,7 @@ DEFAULTS = {
 
 STATES = ["running", "waiting", "done", "stuck", "closed"]
 # Set by shepherd itself, never read from logs.
-INTERNAL_STATES = ["starting", "unverified", "failed", "reserved"]
+INTERNAL_STATES = ["starting", "unverified", "failed", "reserved", "released"]
 
 
 def merge(base, over):

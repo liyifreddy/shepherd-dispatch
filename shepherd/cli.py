@@ -417,6 +417,7 @@ def cmd_start(cfg, a):
               % (a.name, a.role or "-", role["tool"], role.get("model") or "", role.get("effort") or "",
                  sess, win, log, sha))
         print("command: " + " ".join(shlex.quote(x) for x in prefix + argv[:-1]) + " <prompt>")
+        a.name_out = a.name
         return 0
     if getattr(a, "filled", False):
         # {name} filled in or the footer added: keep the prompt that was really sent
@@ -445,6 +446,7 @@ def cmd_start(cfg, a):
         err("tmux failed: " + r.stderr.strip())
         return 1
     print("started %s in %s:%s; looking for its session file ..." % (a.name, sess, win))
+    a.name_out = a.name
     found, deadline = None, time.time() + a.wait
     while True:
         found = ad.find_session(a.cwd, first, since)
@@ -509,7 +511,7 @@ def cmd_status(cfg, a):
         for r in rows:
             if a.names and r["name"] not in a.names:
                 continue
-            if not a.names and r["state"] in ("closed", "failed"):
+            if not a.names and r["state"] in ("closed", "failed", "released"):
                 continue
             why, st, raw = read_status(cfg, r["log_path"], anywhere=True)
             if not r["native_id"] and r["state"] in ("starting", "unverified"):
@@ -555,7 +557,7 @@ SHORT = ["name", "role", "tool", "model", "window", "native_id", "state", "start
 def cmd_ls(cfg, a):
     rows = registry.load(cfg)
     if not a.all:
-        rows = [r for r in rows if r["state"] not in ("closed", "failed")]
+        rows = [r for r in rows if r["state"] not in ("closed", "failed", "released")]
     if a.tsv:
         print("\t".join(registry.FIELDS))
         for r in rows:
@@ -895,14 +897,18 @@ def cmd_resume(cfg, a):
                             note=(r["note"] + "; " if r["note"] else "") + "resumed " + stamp())
             done.append((r, window))
             print("resumed %s · id %s · %s%s" % (r["name"], sid, window, "" if ok else " · " + why), flush=True)
-            if not ok and code == 0:
-                code = 3
             detail = "ready" if ok else why
-            if send_body is not None and ok:
+            settled = bool(ok)
+            if send_body is not None:
+                # box not recognised in time (some tools draw it late or in a shape input_re does not
+                # match): deliver the same way `shepherd send` does; it refuses typed text and
+                # checks the transcript, so a message is never silently lost or left for a human
                 res = dispatch.send(cfg, r["name"], send_body, src_path=a.send)
                 detail += " · send " + str(res)
-                if not res.ok and code == 0:
-                    code = 3
+                print("send %s · %s" % (r["name"], res), flush=True)
+                settled = res.ok
+            if not settled and code == 0:
+                code = 3
             table.append((r["name"], True, window, detail))
     if a.nudge and done:
         time.sleep(cfg["resume"]["nudge_wait"] if a.nudge_wait is None else a.nudge_wait)
@@ -1064,7 +1070,7 @@ def cmd_backfill(cfg, a):
             return 2
         targets = [registry.find(rows, n) for n in a.names]
     else:
-        targets = [r for r in rows if not r["native_id"] and r["state"] != "reserved"]
+        targets = [r for r in rows if not r["native_id"] and r["state"] not in ("reserved", "released")]
     if not targets:
         print("(no registered session without a native id)")
         return 0
@@ -1707,6 +1713,14 @@ def cmd_doctor(cfg, a):
              % (", ".join(found) if found else "not installed"),
              None if found else ["add to ~/.claude/settings.json (it acts only where $SHEPHERD_ROLE is set; "
                                  "`shepherd op` sets it):", HOOK_SNIPPET])
+    try:
+        held = old_reserved(cfg)
+    except (OSError, ValueError):
+        held = []
+    if held:
+        line(None, "%d name(s) reserved more than 24 hours ago and never started" % len(held),
+             ["%s · reserved %s (%.0f h)" % (r["name"], r["started"], age) for r, age in held]
+             + ["give each back once you know it has no window and no log: shepherd name --release NAME"])
     print("%d missing" % bad if bad else "all set: `shepherd up`, then `shepherd attach`")
     return 1 if bad else 0
 
@@ -1989,7 +2003,55 @@ def _inbox_run(cfg, a):
     return 0
 
 
+def release_name(cfg, name):
+    """A reserved name that was never started: mark it released (the row stays, as a record).
+    -> "" or why not."""
+    with registry.locked(cfg) as rows:
+        r = registry.find(rows, name)
+        if r is None:
+            return "%s is not in the registry" % name
+        if r["state"] != "reserved":
+            return "%s is %s, not reserved; only a reserved name can be released" % (name, r["state"])
+        r["state"] = "released"
+        r["ended"] = stamp()
+        r["note"] = (r["note"] + "; " if r["note"] else "") + "released " + r["ended"]
+    return ""
+
+
+def old_reserved(cfg, hours=24, rows=None):
+    """Reserved rows older than `hours`: names held but never started. -> [(row, age in hours)]."""
+    out = []
+    for r in registry.load(cfg) if rows is None else rows:
+        if r["state"] != "reserved":
+            continue
+        try:
+            t = datetime.datetime.fromisoformat(r["started"])
+        except (TypeError, ValueError):
+            continue
+        if t.tzinfo is None:
+            t = t.astimezone()
+        age = (now() - t).total_seconds() / 3600
+        if age > hours:
+            out.append((r, age))
+    return out
+
+
 def cmd_name(cfg, a):
+    if a.release:
+        if a.dry_run:
+            r = registry.find(registry.load(cfg), a.release)
+            why = "" if r and r["state"] == "reserved" else \
+                ("%s is not in the registry" % a.release if r is None else "%s is %s, not reserved" % (a.release, r["state"]))
+        else:
+            why = release_name(cfg, a.release)
+        if why:
+            err(why, "nothing released.")
+            return 2
+        print("%s %s" % ("would release" if a.dry_run else "released", a.release))
+        return 0
+    if not a.line:
+        err("--line is needed to make a name (or --release NAME)")
+        return 2
     role, _ = resolve_role(cfg, a) if (a.role or a.tool) else ({}, None)
     if a.role and not role:
         err("unknown role %r (configured: %s)" % (a.role, ", ".join(cfg["roles"])))
@@ -2004,6 +2066,7 @@ def cmd_name(cfg, a):
         err(str(e))
         return 2
     print(name)
+    a.name_out = name
     return 0
 
 
@@ -2157,11 +2220,15 @@ def parser():
 
     s = sub.add_parser("start", help="start a session in a tmux window and register it")
     common(s)
+    s.add_argument("--print-name", action="store_true",
+                   help="for scripts: stdout is only the session name, one line, once the session is started "
+                        "(exit code says whether it was verified); nothing on stdout when nothing started; "
+                        "everything else on stderr")
     s.add_argument("--wait", type=int, help="seconds to wait for the session file (default start.wait_seconds)")
     s.set_defaults(fn=cmd_start)
 
     s = sub.add_parser("name", help="the next session name from naming.make (--reserve holds it in the registry)")
-    s.add_argument("--line", required=True)
+    s.add_argument("--line", help="the line prefix (needed unless --release)")
     s.add_argument("--card", default="")
     s.add_argument("--desc", default="")
     s.add_argument("--role", help="role whose tool gives the name suffix")
@@ -2169,6 +2236,9 @@ def parser():
     s.add_argument("--model", help=argparse.SUPPRESS)
     s.add_argument("--effort", help=argparse.SUPPRESS)
     s.add_argument("--reserve", action="store_true", help="hold the name in the registry (state reserved)")
+    s.add_argument("--release", metavar="NAME", help="give back a reserved name that was never started "
+                                                     "(state released; the row stays as a record)")
+    s.add_argument("--print-name", action="store_true", help="stdout: the name only, one line (errors on stderr)")
     s.add_argument("-n", "--dry-run", action="store_true", help="only print the name, never reserve")
     s.set_defaults(fn=cmd_name)
 
@@ -2414,6 +2484,23 @@ def main(argv=None):
     if args[:1] == ["hook"]:
         return hook_main(args[1:])
     a = parser().parse_args(_free_text(argv))
+    if not getattr(a, "print_name", False):
+        return _run(a)
+    # --print-name: everything else goes to stderr; stdout gets the session name, one line, only
+    # when it is real (a name made, or a session started), else nothing
+    real = sys.stdout
+    a.name_out = ""
+    sys.stdout = sys.stderr
+    try:
+        code = _run(a)
+    finally:
+        sys.stdout = real
+    if a.name_out:
+        print(a.name_out, flush=True)
+    return code
+
+
+def _run(a):
     cfg = config.load(a.config)
     if getattr(a, "wait", 0) is None:
         a.wait = cfg["start"]["wait_seconds"]

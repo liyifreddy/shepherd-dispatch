@@ -76,7 +76,9 @@ For each session:
   5). Then the sessions open in waves of `resume.parallel` (default 4, `--parallel`), `resume.gap_seconds`
   (default 3, `--gap`) apart; each wave is checked (its windows show the tool's input box within
   `resume.verify_seconds`) before the next. A window that exits at once is "not resumed". `--send FILE`
-  sends the same message to each ready window, verified like `shepherd send`. At the end one table:
+  sends the same message to each opened window the same way `shepherd send` does (also when its input box
+  was not recognised in time: some tools draw it late; send still refuses typed text and checks the
+  transcript), and prints each result. At the end one table:
   name · resumed / not resumed · window · why. `--max N` still caps one call (`resume.max_batch`, 0 = all).
 - before a window opens, its log is marked as read to the current end (with the fingerprints of its
   status lines): the status lines written before the resume (the old `done` line) do not come into the

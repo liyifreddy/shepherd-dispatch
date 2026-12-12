@@ -106,6 +106,13 @@ if cmd == "capture-pane":
     pane = st.get("_pane", {}).get(opt("-t"))
     if pane is None and os.environ.get("FAKE_TMUX_PANE"):   # every window shows this (e.g. a trust box)
         pane = os.environ["FAKE_TMUX_PANE"]
+    late = int(os.environ.get("FAKE_TMUX_BOX_LATE") or 0)   # the tool draws its box only after this many looks
+    if pane is None and late:
+        seen = st.setdefault("_looks", {})
+        seen[opt("-t")] = seen.get(opt("-t"), 0) + 1
+        save()
+        if seen[opt("-t")] <= late:
+            pane = "loading session..."
     if pane is None:
         pane = "some output\n> " + st.get("_input", {}).get(opt("-t"), "")
     if "-e" not in a:

@@ -5,10 +5,20 @@
 ### Added
 - `naming.make.lines`: a line can have its own naming rule laid over `naming.make`; `round_wrap` lets
   the round digit wrap (`Z9`, `A0`, `A1` ...), the next letter then following the line's latest name.
+- `name --release NAME` gives back a reserved name that was never started (state `released`; the row
+  stays as a record, and the name is not handed out again); `doctor` lists names reserved more than
+  24 hours ago.
+- `start --print-name` / `name --print-name`: stdout is only the session name, one line, once it is
+  real (nothing when nothing started); everything else goes to stderr. For scripts.
 
 ### Fixed
 - `start --name auto` checks the prompt file before reserving a name: a missing or empty file stops it
   with the file named and exit 2, and a start that fails after reserving gives the name back.
+- `resume --send` no longer gives up with "input box not seen" when a resumed tool draws its input box
+  late or in a shape `send.input_re` does not match: it delivers the same way `send` does (refuses typed
+  text, checks the transcript). Each send's result is printed, also for a single session.
+- Operator skill: a log path written in the prompt is read only in the `prompt.log_re` form; otherwise
+  pass `--log`.
 
 ## 0.1.0 (2026-12-09)
 

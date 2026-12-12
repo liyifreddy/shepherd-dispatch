@@ -50,7 +50,7 @@ shepherd resume --all-live -n           # 只打命令，不起
 - 用**登记表里的原生 id**（`claude --resume <id>`、`opencode --session <id>`）；`start` 时没核到 id 的，按 `start` 的办法再在会话文件里找一次；还找不到就列为没续起，从不猜 id。名字按整词比对（`w1` 不会认成 `w10`）；`--dry-run` 不写登记表。id 对应的会话文件已经不在的，跳过并列出来。
 - 在会话**自己的工作目录**开新窗口。Claude Code 的会话按目录存，从别的目录续找不到。
 - 去掉 `env_unset` 里的变量，默认 `CLAUDECODE`、`CLAUDE_CODE_*`、`VSCODE_*`。前两个让 agent 以为自己跑在另一个 agent 里面；`VSCODE_*` 是从编辑器终端里跑 shepherd 时带进来的：agent 会去连那个编辑器的 IPC 套接字和 git 密码助手，重启后它们已经不在了，而 tmux 服务会把这些变量带给之后开的每个窗口。所以 tmux 服务本身也不带它们起。
-- 一条命令续多个：`shepherd resume A B C …` 或 `--from-file 名单.txt`（一行一个名）。先对整批跑一次 `resume.gate_cmd`（内存门，例如 `dingo-pack run --heavy --mem {mem} -- true`，`{mem}` = 个数 × `resume.mem_per_session`），门说不行就一个不续（退 5）。然后按 `resume.parallel`（默认 4，`--parallel`）一波一波开，同一波里彼此隔 `resume.gap_seconds`（默认 3 秒，`--gap`）；每波都核到（窗口在 `resume.verify_seconds` 内出现工具的输入框）再开下一波，窗口一开就退出的算没续上。`--send 文件` 给每个核到的窗口贴同一句，照 `shepherd send` 核。最后打一张表：名 · 续上 / 没续上 · 窗口 · 原因。`--max N` 仍可限一次的个数（`resume.max_batch`，0 = 不限）。
+- 一条命令续多个：`shepherd resume A B C …` 或 `--from-file 名单.txt`（一行一个名）。先对整批跑一次 `resume.gate_cmd`（内存门，例如 `dingo-pack run --heavy --mem {mem} -- true`，`{mem}` = 个数 × `resume.mem_per_session`），门说不行就一个不续（退 5）。然后按 `resume.parallel`（默认 4，`--parallel`）一波一波开，同一波里彼此隔 `resume.gap_seconds`（默认 3 秒，`--gap`）；每波都核到（窗口在 `resume.verify_seconds` 内出现工具的输入框）再开下一波，窗口一开就退出的算没续上。`--send 文件` 给每个开了的窗口贴同一句，和 `shepherd send` 同一套投递（输入框没按时认出来也照贴：有的工具续起后输入框晚出现；send 照样不碰有人打了字的框、照样对转录核），每个结果都打出来。最后打一张表：名 · 续上 / 没续上 · 窗口 · 原因。`--max N` 仍可限一次的个数（`resume.max_batch`，0 = 不限）。
 - 开窗前把它的日志记成已读到当前末尾（连状态行的指纹）：续起前写的状态行（旧的「已交」）不再进收件箱，只有续起后新写的才进。
 - 窗口还开着的跳过（`--force` 另开一个）。
 
