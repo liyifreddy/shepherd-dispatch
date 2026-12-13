@@ -91,6 +91,15 @@ class TestUsage(D):
         c.commit()
         c.close()
 
+    def windows_cfg(self, **usage):
+        u = {"context_window": {r"^claude-opus-9$": 200000, r"^p/m-small$": 200000}}
+        u.update(usage)
+        self.write_config(dict(self.cfg_over(), usage=u))
+
+    def setUp(self):
+        super().setUp()
+        self.windows_cfg()
+
     def test_levels_and_advice(self):
         self.reg("low")
         self.add_claude_usage("low", 50000)
@@ -116,6 +125,7 @@ class TestUsage(D):
         self.assertEqual(self.sh("usage"), 0, self.err)
 
     def test_estimate_from_file_size(self):
+        self.windows_cfg(default_window=200000)
         self.reg("e1")
         with open(self.claude_file("e1"), "a") as f:
             f.write(json.dumps({"type": "user", "message": {"role": "user", "content": "z" * 80000}}) + "\n")
@@ -130,6 +140,62 @@ class TestUsage(D):
         self.assertIn("p/m-small", self.out)
         self.assertIn(" 85 ", self.out)
 
+    def test_unknown_window_is_said_not_guessed(self):
+        self.write_config(self.cfg_over())                 # no window known for claude-opus-9
+        self.reg("u1")
+        self.add_claude_usage("u1", 265000)
+        self.assertEqual(self.sh("usage", "u1"), 0, self.err)
+        line = self.out.splitlines()[1]
+        self.assertIn("265k / unknown window", line)
+        self.assertIn("set usage.context_window", line)
+        self.assertNotIn("%", line.split("unknown window", 1)[1].split("set usage")[0].replace("?", ""))
+        self.assertFalse(line.startswith("!"))
+
+    def test_over_the_window_means_the_window_is_wrong(self):
+        # 12-13: an Opus session showed 265k / 200k = 133%
+        self.reg("o9")
+        self.add_claude_usage("o9", 265000)
+        self.sh("usage", "o9")
+        line = self.out.splitlines()[1]
+        self.assertIn("265k / unknown window", line)
+        self.assertIn("over the 200k from usage.context_window", line)
+        self.assertNotIn("133", line)
+
+    def test_context_window_per_model_and_thresholds(self):
+        self.windows_cfg(context_window={r"^claude-opus-9$": 1000000})
+        self.reg("a")
+        self.add_claude_usage("a", 265000)
+        self.reg("b")
+        self.add_claude_usage("b", 810000)
+        self.reg("c")
+        self.add_claude_usage("c", 905000)
+        self.assertEqual(self.sh("usage"), 3, self.err)
+        lines = {l.split()[0] if not l.startswith("!") else l.split()[1]: l for l in self.out.splitlines()[1:]}
+        self.assertIn("265k / 1000k", lines["a"])
+        self.assertIn(" 26 ", lines["a"])
+        self.assertTrue(lines["b"].startswith("! "))         # 81% of the real window
+        self.assertTrue(lines["c"].startswith("!! "))        # 90.5%
+
+    def test_opencode_window_from_its_models_list(self):
+        # 12-12: a DeepSeek V4.1 Flash session at 817k was shown against 200k (409%)
+        models = os.path.join(self.t, "models.json")
+        with open(models, "w") as f:
+            json.dump({"go": {"models": {"m-big": {"limit": {"context": 1048576, "output": 1000}}}},
+                       "other": {"models": {"m-big": {"limit": {"context": 1048576}}}}}, f)
+        self.write_config(dict(self.cfg_over(), usage={"opencode_models": models}))
+        self.reg("ob", tool="opencode")
+        c = sqlite3.connect(os.environ["SHEPHERD_OPENCODE_DB"])
+        c.execute("create table if not exists message (id text, session_id text, time_created int, data text)")
+        c.execute("insert into message values (?,?,?,?)", ("m1", "sid-ob", 1, json.dumps(
+            {"role": "assistant", "providerID": "go", "modelID": "m-big",
+             "tokens": {"input": 817000, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}})))
+        c.commit()
+        c.close()
+        self.sh("usage", "ob")
+        line = self.out.splitlines()[1]
+        self.assertIn("817k / 1049k", line)
+        self.assertIn(" 78 ", line)
+
     def test_error_counts(self):
         log = self.reg("err1")
         self.add_claude_usage("err1", 1000)
@@ -142,7 +208,7 @@ class TestUsage(D):
         self.assertEqual(cells[5:7], ["1", "2"])
 
     def test_zh_keywords_from_config(self):
-        self.write_config(dict(self.cfg_over(), usage={"stuck_keywords": ["受阻"], "sent_back_keywords": ["退回", "更正"]}))
+        self.write_config(dict(self.cfg_over(), usage={"context_window": {"claude-opus-9$": 200000}, "stuck_keywords": ["受阻"], "sent_back_keywords": ["退回", "更正"]}))
         log = self.reg("z1")
         self.add_claude_usage("z1", 1000)
         self.write(log, "状态：受阻 · 等钥\n负责人退回：表错\n更正：路径\n")

@@ -152,6 +152,45 @@ def load(cfg):
     return _read(path(cfg))
 
 
+class ReadSlow(Exception):
+    """The registry file did not answer within the time allowed (a stalled disk or kernel)."""
+
+    def __init__(self, p, waited):
+        self.path, self.waited = p, waited
+        super().__init__("reading %s took over %gs" % (p, waited))
+
+
+_slow_reader = {}
+
+
+def load_timed(cfg, timeout):
+    """load() in a helper thread: no answer in `timeout` seconds -> ReadSlow. While that read is
+    still stuck, later calls raise ReadSlow at once instead of starting another stuck thread."""
+    if not timeout or timeout <= 0:
+        return load(cfg)
+    p = path(cfg)
+    old = _slow_reader.get(p)
+    if old is not None and old.is_alive():
+        raise ReadSlow(p, timeout)
+    box = {}
+
+    def work():
+        try:
+            box["v"] = _read(p)
+        except Exception as e:              # pragma: no cover - passed on to the caller
+            box["e"] = e
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        _slow_reader[p] = t
+        raise ReadSlow(p, timeout)
+    _slow_reader.pop(p, None)
+    if "e" in box:
+        raise box["e"]
+    return box["v"]
+
+
 def find(rows, name):
     """Latest row with this name (a name can be reused after close --force)."""
     hit = [r for r in rows if r["name"] == name]

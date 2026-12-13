@@ -115,7 +115,7 @@ class Batch(BaseResume):
         finally:
             del os.environ["FAKE_TMUX_BOX_LATE"]
         self.assertEqual(code, 0, self.out + self.err)
-        self.assertIn("input box not seen", self.out)
+        self.assertRegex(self.out, r"resumed late1 · .* · delivered \(input box not recognised within 0.3s")
         self.assertRegex(self.out, r"send late\d · verified")
         self.assertEqual([d["result"] for d in self.deliveries()], ["verified"])
 
@@ -127,7 +127,7 @@ class Batch(BaseResume):
         finally:
             del os.environ["FAKE_TMUX_BOX_LATE"]
         self.assertEqual(code, 0, self.out + self.err)
-        self.assertNotIn("input box not seen", self.out)
+        self.assertNotIn("not recognised", self.out)
         self.assertRegex(self.out, r"send late\d · verified")
 
     def test_box_never_seen_and_send_fails_is_not_ok(self):
@@ -141,6 +141,46 @@ class Batch(BaseResume):
             del os.environ["FAKE_TMUX_BOX_LATE"], os.environ["FAKE_TMUX_SUBMIT"]
         self.assertEqual(code, 3, self.out + self.err)
         self.assertNotIn("send verified", self.out)
+
+    def test_opencode_screen_is_ready(self):
+        # a real opencode 2.0.26 screen: a bar box with no prompt sign and a dim placeholder
+        self.reg("oc1")
+        os.environ["FAKE_TMUX_STYLE"] = "opencode"
+        try:
+            code = self._resume_send(["oc1"])
+        finally:
+            del os.environ["FAKE_TMUX_STYLE"]
+        self.assertEqual(code, 0, self.out + self.err)
+        self.assertNotIn("not recognised", self.out)
+        self.assertRegex(self.out, r"resumed oc1 · id \S+ · \S+\n")
+        self.assertRegex(self.out, r"send oc1 · verified")
+
+    def test_opencode_box_reads_typed_text(self):
+        with open(os.path.join(HERE, "fakes", "opencode_screen.txt"), encoding="utf-8") as fh:
+            screen = fh.read()
+        sc = config.load()["send"]
+        cap = screen.splitlines()
+        plain = [dispatch._OTHER_ESC.sub("", dispatch._SGR.sub("", l)) for l in cap]
+        ghost = [dispatch.strip_ghost(l, sc["ghost_sgr"]) for l in cap]
+        self.assertEqual(dispatch._bar_box(sc, ghost, plain), "")          # placeholder only
+        typed = [l.replace("\x1b[38;2;128;128;128mAsk anything", "\x1b[38;2;238;238;238mhello there\x1b[38;2;128;128;128m")
+                 for l in cap]
+        g2 = [dispatch.strip_ghost(l, sc["ghost_sgr"]) for l in typed]
+        p2 = [dispatch._OTHER_ESC.sub("", dispatch._SGR.sub("", l)) for l in typed]
+        self.assertEqual(dispatch._bar_box(sc, g2, p2), "hello there")
+        self.assertIsNone(dispatch._bar_box(sc, ["some output", "loading"], ["some output", "loading"]))
+
+    def test_opencode_send_refuses_typed_text(self):
+        self.reg("oc2")
+        os.environ["FAKE_TMUX_STYLE"] = "opencode"
+        try:
+            st = json.load(open(os.environ["FAKE_TMUX_STATE"]))
+            st.setdefault("_input", {})["agents:oc2"] = "half a sentence"
+            json.dump(st, open(os.environ["FAKE_TMUX_STATE"], "w"))
+            res = dispatch.send(config.load(), "oc2", "hello")
+        finally:
+            del os.environ["FAKE_TMUX_STYLE"]
+        self.assertEqual(res.result, "refused", res)
 
     def test_window_that_dies_is_not_resumed(self):
         self.reg("x1")

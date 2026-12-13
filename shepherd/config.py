@@ -221,6 +221,11 @@ DEFAULTS = {
         # Before pasting, the last pane line matching this is read as the input box; if its
         # "input" group is not empty (someone typed there), send refuses and presses nothing.
         "input_re": r"^\s*[│|]?\s*[>❯›]\s?(?P<input>.*?)\s*[│|]?\s*$",
+        # A box drawn as a bar on its left with no prompt sign (opencode 2.x: "┃  text" over a
+        # "┃  Build · model" footer): bar_chars are the bar, bar_footer_re matches the footer
+        # text; the bar lines above it are the input. Empty bar_chars: off.
+        "bar_chars": ["┃"],
+        "bar_footer_re": r"^\S+ · \S",
         # The pane is captured with colours; text drawn dim (SGR 2) or in one of these
         # foreground codes is a suggestion / placeholder, not typed, and does not count.
         "ghost_sgr": ["90", "38;5;8", "38;5;240", "38;5;241", "38;5;242", "38;5;243", "38;5;244",
@@ -260,8 +265,11 @@ DEFAULTS = {
         # Each pass: the registry is read once with no lock, every log in a helper thread with
         # log_timeout seconds (no answer: skipped, tried next pass); after pass_budget seconds the
         # remaining logs wait for the next pass; a pass not done in pass_timeout seconds writes every
-        # thread's Python stack to inbox.out and exits (0 = off), so a hang leaves its evidence.
+        # thread's Python stack to inbox.out, one line saying so to the inbox, and exits (0 = off).
         "log_timeout": 5,
+        # The registry is read in a helper thread too: no answer in registry_timeout seconds and the
+        # pass is skipped with one line in inbox.out (tried again next pass) instead of hanging.
+        "registry_timeout": 20,
         "pass_budget": 60,
         "pass_timeout": 150,
         "term_wait": 3,
@@ -337,10 +345,17 @@ DEFAULTS = {
     },
     # `shepherd usage`: context use per live session, and error counts from its log.
     "usage": {
-        # [regex on the model name, context window in tokens]; first match wins ("" matches any, also an unknown model). Model names stay here.
-        "windows": [[r"\[1m\]|-1m\b", 1000000], [r"", 200000]],
-        "warn": 0.80,     # write the hand-over page
-        "stop": 0.90,     # stop taking work, hand over, start fresh
+        # Context window per model, in tokens. context_window {model regex: tokens} is checked first
+        # (put your models' real windows here, e.g. {"claude-opus-5": 1000000}); then windows
+        # [[regex, tokens]] (first match wins); then the tool's own list (opencode: limit.context in
+        # opencode_models); then default_window. 0 = unknown: usage shows "unknown window" and no
+        # percentage. A session using more tokens than its window gets the same, with a note.
+        "context_window": {},
+        "windows": [[r"\[1m\]|-1m\b", 1000000]],
+        "opencode_models": "~/.cache/opencode/models.json",
+        "default_window": 0,
+        "warn": 0.80,     # of the real window: write the hand-over page
+        "stop": 0.90,     # of the real window: stop taking work, hand over, start fresh
         # No usage field readable: tokens ~= transcript bytes / bytes_per_token (marked "est").
         "bytes_per_token": 8,
         # Case-insensitive substrings counted in the log. "stuck" also counts status lines in state stuck.

@@ -295,6 +295,76 @@ class Watchdog(BaseHung):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("stuck_scan", r.stderr)          # the frame it was stuck in, for next time
         self.assertIn("Timeout", r.stderr)
+        # and one line a human can read in the inbox itself
+        self.assertIn("did not finish in 1s", self.inbox())
+        self.assertIn("inbox.out", self.inbox())
+
+
+class SlowRegistry(BaseHung):
+    """The registry file stands on a disk that does not answer (12-13: two passes stuck in
+    registry._read, killed by the watchdog): a FIFO with no writer stands in for it."""
+
+    def _fifo_registry(self):
+        cfg = config.load()
+        p = registry.path(cfg)
+        os.replace(p, p + ".real")
+        os.mkfifo(p)
+
+        def undo():
+            try:
+                fd = os.open(p, os.O_WRONLY | os.O_NONBLOCK)
+                os.close(fd)
+            except OSError:
+                pass
+            for t in list(registry._slow_reader.values()):
+                t.join(2)
+            registry._slow_reader.clear()
+            os.remove(p)
+            os.replace(p + ".real", p)
+        self.addCleanup(undo)
+        return cfg
+
+    def test_scan_gives_up_on_a_slow_registry(self):
+        self.reg("w1")
+        self.cfg(inbox={"registry_timeout": 0.3})
+        cfg = self._fifo_registry()
+        t0 = time.time()
+        with self.assertRaises(registry.ReadSlow):
+            dispatch.scan_once(cfg)
+        self.assertLess(time.time() - t0, 2)
+        n = threading.active_count()
+        t0 = time.time()
+        with self.assertRaises(registry.ReadSlow):        # still stuck: no second thread, at once
+            dispatch.scan_once(cfg)
+        self.assertLess(time.time() - t0, 0.2)
+        self.assertEqual(threading.active_count(), n)
+
+    def test_resident_inbox_skips_the_pass_and_lives(self):
+        self.reg("w1")
+        self.cfg(inbox={"registry_timeout": 0.3, "interval": 0.1, "pass_timeout": 5})
+        self._fifo_registry()
+        code = ("import threading; from shepherd import config, dispatch\n"
+                "threading.Timer(2.0, lambda: __import__('os')._exit(0)).start()\n"
+                "dispatch.inbox_loop(config.load(), interval=0.1)\n")
+        env = dict(os.environ, PYTHONPATH=ROOT)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)       # alive until the timer, not killed by the watchdog
+        self.assertIn("this pass is skipped, the next one tries again", r.stderr)
+        self.assertNotIn("Timeout", r.stderr)
+
+    def test_large_registry_reads_fast(self):
+        self.reg("w1")
+        cfg = config.load()
+        with registry.locked(cfg) as rows:
+            base = dict(rows[0])
+            rows.extend(dict(base, name="old%05d" % i, state="closed") for i in range(20000))
+        t0 = time.time()
+        rows = registry.load_timed(cfg, 20)
+        self.assertEqual(len(rows), 20001)
+        self.assertLess(time.time() - t0, 3)
+        t0 = time.time()
+        dispatch.scan_once(cfg)
+        self.assertLess(time.time() - t0, 5)
 
 
 if __name__ == "__main__":

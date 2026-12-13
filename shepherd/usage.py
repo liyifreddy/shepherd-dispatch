@@ -2,7 +2,8 @@
 
 Context: the newest usage record in the tool's own transcript (Claude Code jsonl: message.usage of the
 last assistant line; OpenCode: tokens of the last assistant message). If none can be read, tokens are
-estimated from the transcript size and marked "est". The window comes from usage.windows (by model).
+estimated from the transcript size and marked "est". The window comes from usage.context_window / usage.windows (by model), then the tool's own
+model list (opencode), else it is unknown and no percentage is shown.
 Errors: lines in the session's log matching usage.stuck_keywords (plus status lines in state stuck)
 and usage.sent_back_keywords.
 """
@@ -16,11 +17,58 @@ from . import adapters, config
 TAIL = 512 * 1024
 
 
-def window_for(cfg, model):
-    for pat, n in cfg["usage"]["windows"]:
-        if re.search(pat, model or ""):
-            return int(n)
-    return 0
+def window_for(cfg, model, tool=""):
+    """-> (context window in tokens, where it came from); (0, "") when not known.
+    Order: usage.context_window {model regex: tokens} (your override), usage.windows [[regex, tokens]],
+    then the tool's own model list (opencode: limit.context in its models cache), then
+    usage.default_window (0 = unknown; then no percentage is shown, never one against a guess)."""
+    uc = cfg["usage"]
+    m = model or ""
+    for pat, n in (uc.get("context_window") or {}).items():
+        if re.search(pat, m):
+            return int(n), "usage.context_window"
+    for pat, n in uc.get("windows") or []:
+        if re.search(pat, m):
+            return int(n), "usage.windows"
+    if tool == "opencode" or "/" in m:
+        n = _opencode_limit(cfg, m)
+        if n:
+            return n, "opencode models"
+    n = int(uc.get("default_window") or 0)
+    return (n, "usage.default_window") if n else (0, "")
+
+
+def _opencode_models(cfg):
+    p = os.path.expanduser((cfg["usage"].get("opencode_models") or "~/.cache/opencode/models.json"))
+    key = (p, os.path.getmtime(p)) if os.path.isfile(p) else None
+    if key is None:
+        return {}
+    if _OC_CACHE.get("key") != key:
+        try:
+            with open(p, encoding="utf-8") as fh:
+                _OC_CACHE.update(key=key, data=json.load(fh))
+        except (OSError, ValueError):
+            _OC_CACHE.update(key=key, data={})
+    return _OC_CACHE["data"] if isinstance(_OC_CACHE.get("data"), dict) else {}
+
+
+_OC_CACHE = {}
+
+
+def _opencode_limit(cfg, model):
+    """limit.context of "provider/model" in opencode's models cache; with no exact provider match,
+    the model id under any provider, only if every provider that lists it says the same."""
+    prov, _, mid = model.partition("/") if "/" in model else ("", "", model)
+    data = _opencode_models(cfg)
+
+    def lim(p, i):
+        mm = ((data.get(p) or {}).get("models") or {}).get(i) if isinstance(data.get(p), dict) else None
+        c = (mm or {}).get("limit", {}).get("context") if isinstance(mm, dict) else None
+        return int(c) if isinstance(c, (int, float)) and c > 0 else 0
+    if prov and lim(prov, mid):
+        return lim(prov, mid)
+    seen = {lim(p, mid) for p in data} - {0}
+    return seen.pop() if len(seen) == 1 else 0
 
 
 def _claude_tokens(path):
@@ -166,7 +214,14 @@ def measure(cfg, r):
     uc = cfg["usage"]
     n, est, seen, note = context(cfg, r)
     model = seen or r.get("model") or ""
-    win = window_for(cfg, model)
+    win, src = window_for(cfg, model, r.get("tool", ""))
+    if n is not None and win and n > win and not est:
+        # more tokens in use than the window allows: the window is wrong for this model
+        note = "; ".join(x for x in (note, "%dk is over the %dk from %s; set usage.context_window for %s"
+                                     % (round(n / 1000), round(win / 1000), src, model or "this model")) if x)
+        win = 0
+    elif n is not None and not win:
+        note = "; ".join(x for x in (note, "unknown window for %s; set usage.context_window" % (model or "this model")) if x)
     pct = (n / win) if (n is not None and win) else None
     stuck, back = errors(cfg, r.get("log_path"))
     level, advice = "", ""
@@ -189,7 +244,7 @@ def render(cfg, rows, md=False):
             ctx = pct = "?"
         else:
             ctx = "%s%dk / %s" % ("~" if u["est"] else "", round(u["tokens"] / 1000),
-                                  ("%dk" % round(u["window"] / 1000)) if u["window"] else "?")
+                                  ("%dk" % round(u["window"] / 1000)) if u["window"] else "unknown window")
             pct = ("%d%s" % (round(u["pct"] * 100), " est" if u["est"] else "")) if u["pct"] is not None else "?"
         adv = u["advice"] or "-"
         if u["note"]:

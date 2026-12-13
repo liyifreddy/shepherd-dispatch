@@ -91,7 +91,7 @@ are waiting for an answer; they do not need to be disturbed. Use `send` if you n
 a message arrived.
 
 Exit codes: `0` all resumed · `2` bad input · `3` some not resumed now (window still open, over
-`max_batch`, input box not seen, `--send` not verified; listed on stderr) · `4` some **cannot** be resumed
+`max_batch`, input box not recognised and no `--send`, `--send` not verified; listed on stderr) · `4` some **cannot** be resumed
 · `5` the memory gate said no · `1` tmux failed or a window exited at once.
 
 ### Sessions that cannot be resumed are listed first

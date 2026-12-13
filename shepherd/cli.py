@@ -896,17 +896,22 @@ def cmd_resume(cfg, a):
             registry.update(cfg, r["name"], window=window, state=state, ended="",
                             note=(r["note"] + "; " if r["note"] else "") + "resumed " + stamp())
             done.append((r, window))
-            print("resumed %s · id %s · %s%s" % (r["name"], sid, window, "" if ok else " · " + why), flush=True)
             detail = "ready" if ok else why
             settled = bool(ok)
+            res = None
             if send_body is not None:
-                # box not recognised in time (some tools draw it late or in a shape input_re does not
-                # match): deliver the same way `shepherd send` does; it refuses typed text and
-                # checks the transcript, so a message is never silently lost or left for a human
+                # box not recognised in time (some tools draw it late or in a shape not recognised):
+                # deliver the same way `shepherd send` does; it refuses typed text and checks the
+                # transcript, so a message is never silently lost or left for a human
                 res = dispatch.send(cfg, r["name"], send_body, src_path=a.send)
-                detail += " · send " + str(res)
-                print("send %s · %s" % (r["name"], res), flush=True)
                 settled = res.ok
+                if not ok and res.ok:
+                    detail = "delivered (%s; %s)" % (why.replace("opened; ", ""), "sent as `shepherd send` does")
+                detail += " · send " + str(res)
+            print("resumed %s · id %s · %s%s" % (r["name"], sid, window, "" if ok else " · " + detail.split(" · send ")[0]),
+                  flush=True)
+            if res is not None:
+                print("send %s · %s" % (r["name"], res), flush=True)
             if not settled and code == 0:
                 code = 3
             table.append((r["name"], True, window, detail))
@@ -991,7 +996,7 @@ def verify_opened(cfg, opened):
             break
         time.sleep(min(1.0, max(0.05, wait / 20)))
     for w in left:
-        res[w] = (None, "opened; input box not seen within %gs" % wait)
+        res[w] = (None, "opened; input box not recognised within %gs (window is open)" % wait)
     return [(r, sid, w) + res[w] for r, sid, w in opened]
 
 

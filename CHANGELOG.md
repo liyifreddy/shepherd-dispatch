@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `resume` recognises opencode 2.x's input box (a `┃` bar with no prompt sign, over a
+  `Build · model` footer; `send.bar_chars`, `send.bar_footer_re`), so a resumed opencode session is
+  reported ready instead of "input box not seen within 60s". When a box is still not recognised in
+  time and `--send` was given, the message goes out the way `send` does and the line says
+  `delivered (...)` with the send result; without `--send` it says the window is open.
+- The resident inbox reads the registry in a helper thread (`inbox.registry_timeout`, 20 s): a read
+  that does not answer (a stalled disk; seen twice on 12-13 in `registry._read`) skips the pass with
+  one line in `inbox.out` and the next pass tries again, instead of the pass watchdog killing the
+  inbox. The registry is read once per pass, not twice.
+- When the pass watchdog does fire, it also writes one line a human can read to the inbox (how long,
+  where it was stuck, where the stacks are, that the next command starts a new inbox) before exiting.
+- `usage` takes each session's context window from `usage.context_window` {model regex: tokens} (new,
+  checked first), `usage.windows`, then opencode's own model list (`limit.context` in
+  `~/.cache/opencode/models.json`). There is no 200k default any more (`usage.default_window`, 0): an
+  unknown window is shown as `unknown window` with no percentage, and a session using more tokens
+  than its window is shown the same way with a note, never as over 100 %. The 80 % / 90 % hand-over
+  advice is against the real window.
+
 ## 0.1.2 (2026-12-13)
 
 Documentation only; no code changes.

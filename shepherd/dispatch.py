@@ -229,7 +229,42 @@ def input_box(cfg, window):
     ghost_fg = sc.get("ghost_sgr") or ()
     lines = [strip_ghost(l, ghost_fg) for l in cap.stdout.splitlines()]
     box = [m for m in (re.match(sc["input_re"], l) for l in lines if l.strip()) if m]
-    return box[-1].group("input").strip() if box else None
+    if box:
+        return box[-1].group("input").strip()
+    return _bar_box(sc, lines, [_OTHER_ESC.sub("", _SGR.sub("", l))
+                                for l in cap.stdout.splitlines()])
+
+
+def _bar_box(sc, lines, plain=None):
+    """An input box drawn as a bar on its left with no prompt sign (opencode 2.x):
+        ┃
+        ┃  typed text (or a dim placeholder)
+        ┃
+        ┃  Build · Model name  Provider        <- send.bar_footer_re
+    -> the typed text ("" when only a placeholder) or None when no such box is on screen."""
+    bars = sc.get("bar_chars") or ()
+    foot = sc.get("bar_footer_re")
+    if not bars or not foot:
+        return None
+    pat = re.compile(r"^\s*(?:%s)(?P<rest>.*)$" % "|".join(re.escape(b) for b in bars))
+    k = None
+    for i in range(len(lines) - 1, -1, -1):
+        m = pat.match(plain[i] if plain else lines[i])
+        if m and re.search(foot, m.group("rest").strip()):
+            k = i
+            break
+    if k is None:
+        return None
+    got, i = [], k - 1
+    while i >= 0 and (pat.match(lines[i]) and not pat.match(lines[i]).group("rest").strip()):
+        i -= 1                                   # the empty bar line(s) above the footer
+    while i >= 0:
+        m = pat.match(lines[i])
+        if not m or not m.group("rest").strip():
+            break
+        got.insert(0, m.group("rest").strip())
+        i -= 1
+    return " ".join(got)
 
 
 def _spill(cfg, to, body, sender, src_path=None, write=True):
@@ -1046,6 +1081,35 @@ def _read_log(path, timeout):
     return box.get("v")
 
 
+def _watchdog(cfg, secs):
+    """Arm the pass watchdog: if the pass is not done in `secs` seconds, write every thread's stack
+    to stderr, leave one line a human can read in the inbox (why it stopped, where the stack is,
+    that the next shepherd command starts a new inbox), then exit. -> Event; set() disarms it.
+    A thread, so it fires even when the main thread waits in the kernel; faulthandler (armed 30 s
+    later) is the fallback when no Python thread can run."""
+    stop = threading.Event()
+
+    def fire():
+        if stop.wait(secs):
+            return
+        try:
+            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        except Exception:
+            pass
+        where = "the registry read" if any(
+            t.is_alive() for t in registry._slow_reader.values()) else "a step of the pass"
+        stacks = os.path.join(cfg["state_dir"], "inbox.out")
+        line = ("inbox: a pass did not finish in %ds (stuck in %s; every thread's stack is at the end of "
+                "%s); this inbox exits, the next shepherd command starts a new one" % (secs, where, stacks))
+        print("Timeout: " + line, file=sys.stderr, flush=True)
+        t = threading.Thread(target=lambda: _append_inbox(cfg, [line]), daemon=True)
+        t.start()
+        t.join(10)                      # the inbox file may sit on the same stalled disk
+        os._exit(70)
+    threading.Thread(target=fire, daemon=True, name="inbox-watchdog").start()
+    return stop
+
+
 def scan_once(cfg, from_start=False):
     """One pass. -> list of inbox lines written.
     A log shared by several live sessions: a line counts for a session only when it holds that
@@ -1056,7 +1120,8 @@ def scan_once(cfg, from_start=False):
     ic = cfg["inbox"]
     st = _load_state(cfg)
     _apply_read_marks(cfg, st)
-    rows = [r for r in registry.load(cfg) if r["state"] in LIVE]
+    allrows = registry.load_timed(cfg, float(ic.get("registry_timeout", 20) or 0))
+    rows = [r for r in allrows if r["state"] in LIVE]
     # A row that `status` / `up` turned to done between two passes is no longer live, but the
     # lines it wrote since the last pass (its done line among them) are still unread. Scan such a
     # row once more, only when the previous pass saw it live (st["live"]) and its log is longer
@@ -1064,7 +1129,7 @@ def scan_once(cfg, from_start=False):
     # pass that keeps st["live"]) are never read again.
     was_live = set(st.get("live") or [])
     st["live"] = ["%s\t%s" % (r["name"], r["log_path"]) for r in rows if r["log_path"]]
-    tail_rows = [r for r in registry.load(cfg) if r["state"] == "done" and r["log_path"]
+    tail_rows = [r for r in allrows if r["state"] == "done" and r["log_path"]
                  and "%s\t%s" % (r["name"], r["log_path"]) in was_live
                  and "%s\t%s" % (r["name"], r["log_path"]) in st["offsets"]]
     log_timeout = float(ic.get("log_timeout", 5) or 0)
@@ -1198,9 +1263,11 @@ def inbox_loop(cfg, interval=None, once=False, from_start=False, quiet=False, wa
             # to stderr ({state_dir}/inbox.out for the background inbox) and exit: whatever it held is
             # let go, and the next shepherd command starts a fresh inbox.
             try:
-                faulthandler.dump_traceback_later(dog, exit=True, file=sys.stderr)
+                faulthandler.dump_traceback_later(dog + 30, exit=True, file=sys.stderr)
             except Exception:                 # no real file behind stderr (tests, odd hosts)
                 dog = 0
+            if dog > 0:
+                dog_stop = _watchdog(cfg, dog)
         try:
             lines = scan_once(cfg, from_start=from_start)
         except TmuxHung as e:
@@ -1209,14 +1276,16 @@ def inbox_loop(cfg, interval=None, once=False, from_start=False, quiet=False, wa
             print(str(e), file=sys.stderr, flush=True)      # keep scanning logs; tmux may come back
             scan_once.attention = []
             lines = []
-        except registry.LockBusy as e:
+        except (registry.LockBusy, registry.ReadSlow) as e:
             if once:
                 raise
-            print("inbox: %s; this pass is skipped" % e, file=sys.stderr, flush=True)
+            print("inbox %s: %s; this pass is skipped, the next one tries again"
+                  % (_now().strftime("%H:%M:%S"), e), file=sys.stderr, flush=True)
             scan_once.attention = []
             lines = []
         finally:
             if dog > 0:
+                dog_stop.set()
                 faulthandler.cancel_dump_traceback_later()
         if not once:
             write_heartbeat(cfg, interval, wake)          # after the pass too: a long pass is not "hung"

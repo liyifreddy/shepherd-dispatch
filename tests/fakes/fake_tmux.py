@@ -113,6 +113,15 @@ if cmd == "capture-pane":
         save()
         if seen[opt("-t")] <= late:
             pane = "loading session..."
+    if pane is None and os.environ.get("FAKE_TMUX_STYLE") == "opencode":
+        # a real opencode 2.0.26 screen (no prompt sign; a bar box); typed text replaces the placeholder
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "opencode_screen.txt"),
+                  encoding="utf-8") as fh:
+            pane = fh.read()
+        typed = st.get("_input", {}).get(opt("-t"), "")
+        if typed:
+            import re as _re
+            pane = _re.sub(r"\x1b\[38;2;128;128;128mAsk anything[^\x1b]*", typed.replace("\\", "\\\\"), pane, count=1)
     if pane is None:
         pane = "some output\n> " + st.get("_input", {}).get(opt("-t"), "")
     if "-e" not in a:
