@@ -58,8 +58,9 @@ Also there, though not in the picture:
 
 ## Which model
 
-The operator mostly reads, sums up and passes messages on, so a cheap model is enough: our own operator
-has always run on Sonnet at medium effort. Keep the expensive models for the sessions that do the hard
+The operator mostly reads, sums up and passes messages on, so a cheap model is enough. Our own operator
+has run on OpenCode with Opus, OpenCode with DeepSeek and Codex; since mid-November 2026 it runs on
+Sonnet at medium effort, and that is enough. Keep the expensive models for the sessions that do the hard
 work; `roles` in the config says which tool, model and effort each role uses.
 
 ## Where it stops

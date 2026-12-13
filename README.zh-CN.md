@@ -50,7 +50,7 @@ Python ≥ 3.9，只用标准库。交互会话支持 Claude Code 和 OpenCode�
 
 ## 模型怎么选
 
-总务主要是读、汇总、传话，用便宜的模型就够：我们自己的总务一直用 Sonnet、effort medium。贵的模型留给干难活的会话；
+总务主要是读、汇总、传话，用便宜的模型就够。我们自己的总务先后跑过 OpenCode 接 Opus、OpenCode 接 DeepSeek、Codex，2026 年 11 月中起定在 Sonnet、effort medium，够用。贵的模型留给干难活的会话；
 配置里的 `roles` 写每个角色用哪个工具、模型和 effort。
 
 ## 管到哪为止

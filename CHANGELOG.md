@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2 (2026-12-13)
+
+Documentation only; no code changes.
+
+### Changed
+- READMEs (English, 中文, Deutsch): banner, before/after and six-panel feature figures; the introduction
+  explains the two layers (the command line keeps the books, the operator agent reads, judges and suggests);
+  new sections on why, what it does and which model to use.
+- `tools/caption_image.py` and `docs/img/captions.json` write the feature captions into the figures and
+  keep the README feature lists in step.
+
 ## 0.1.1 (2026-12-12)
 
 ### Added

@@ -59,8 +59,9 @@ Außerdem, nicht im Bild:
 
 ## Welches Modell
 
-Der Operator liest vor allem, fasst zusammen und gibt Nachrichten weiter; ein günstiges Modell reicht:
-Unser eigener Operator läuft seit jeher mit Sonnet bei Effort medium. Die teuren Modelle bleiben für die
+Der Operator liest vor allem, fasst zusammen und gibt Nachrichten weiter; ein günstiges Modell reicht.
+Unser eigener Operator lief nacheinander mit OpenCode und Opus, OpenCode und DeepSeek sowie Codex; seit
+Mitte November 2026 läuft er mit Sonnet bei Effort medium, und das reicht. Die teuren Modelle bleiben für die
 Sitzungen mit der schweren Arbeit; `roles` in der Konfiguration legt Werkzeug, Modell und Effort je Rolle fest.
 
 ## Abgrenzung
