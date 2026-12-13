@@ -1,17 +1,66 @@
 # shepherd-dispatch
 
+<p align="center"><img src="https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-banner.jpg" width="100%" alt="A German Shepherd with a headset sits at a dispatch desk in a wooden hut at the edge of a meadow; five small robots work across the hills, each with a walkie-talkie"></p>
+
 English · [中文](README.zh-CN.md) · [Deutsch](README.de.md)
 
 [![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
 
-**A session ledger and courier for one person running a crowd of AI coding sessions in terminals.**
-You say which *role* a session plays; shepherd starts the right tool with the right model in a tmux
-window, records the tool's native session id and the model that actually answered, delivers your
-messages and checks they arrived, collects status lines and requests from every session's log into one
-inbox, and after a reboot brings every session back with one command.
+**One operator agent runs your crowd of AI coding sessions in terminals; you only talk to the operator.**
 
-It does not decide anything. Python ≥ 3.9, standard library only. Claude Code and OpenCode are
-supported for interactive sessions; Codex for headless runs; other tools plug in.
+It works in two layers:
+
+- **The command line** (`shepherd`) keeps the books and carries things: it starts sessions by role in tmux
+  and records each one, delivers messages and checks they arrived, collects every session's status lines
+  and requests into one inbox, and brings sessions back after a reboot. It decides nothing.
+- **The operator** is a code agent – Claude Code, OpenCode or Codex – running with shepherd's skill
+  ([`skills/operator/`](skills/)). It reads the logs and the inbox, sums up, judges and suggests what to
+  do next. You talk only to the operator; you decide.
+
+Python ≥ 3.9, standard library only. Claude Code and OpenCode are supported for interactive sessions;
+Codex for headless runs; other tools plug in.
+
+## Why
+
+![Left, without a dispatcher: a person runs between the robots with notes blowing away, one robot asleep, two pulling at the same card. Right, with one: the person sits on a bench and says one sentence into a walkie-talkie, the German Shepherd relays it, every robot works at its own spot](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-before-after.jpg)
+
+With more than a few sessions you end up running between windows: pasting prompts, checking who has
+finished, who is stuck, who asked you something an hour ago, and after a reboot finding every session
+again. With shepherd you say one sentence to the operator; it passes it on, keeps the books and tells
+you what came back.
+
+## What it does
+
+![Six panels: one operator runs the crew; start by role, logged automatically; messages across tools, delivery checked; always listening, wakes the operator; who works, who is stuck, who hands over; one command after a reboot](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-features.en.jpg)
+
+<!-- features:start (generated from docs/img/captions.json) -->
+
+- **One operator runs the crew** – the operator is a code agent (Claude Code, OpenCode or Codex) running with shepherd's skill; it reads the logs, sums up, judges and suggests. You only talk to it.
+- **Start by role, logged automatically** – `shepherd start --role` picks tool, model and effort from the config; it checks the name, the launch prompt and the log path first, then records the tool's own session id and the model that actually answered.
+- **Messages across tools, delivery checked** – `send` pastes a message into the session's tmux window and checks it arrived in that session's own transcript; `relay` carries messages from one session to another, also between Claude Code and OpenCode sessions.
+- **Always listening, wakes the operator** – `inbox` scans the logs of all live sessions in the background and collects status lines and requests in one inbox; a done, stuck or marked line (`shepherd notify`) wakes the operator (`inbox --wake`).
+- **Who works, who is stuck, who hands over** – `ls`, `status`, `inbox unread`, `usage`: who is running, who is stuck, who waits for your OK, whose context is nearly full (hand-over advice at about 80 % / 90 %).
+- **One command after a reboot** – after a reboot `shepherd up` reopens the live sessions by their session ids, a few at a time; `eod --handover` walks the hand-over checklist and fills the next operator's launch prompt.
+
+<!-- features:end -->
+
+Also there, though not in the picture:
+
+- **First run with you**: the first `shepherd op` asks your language, lists the agent tools it finds and
+  sets up roles, folders and a trial session together with you.
+- **On your phone**: with `operator.remote_control` the operator starts (and resumes) with Claude Code's
+  Remote Control on, so you can follow and answer it from the Claude app.
+- **Three layers**: your lead chat per task → the operator → worker sessions. Templates for task cards,
+  launch prompts, worker rules and hand-overs are in [`templates/`](templates/); the lead playbook is
+  [`playbook/lead.md`](playbook/lead.md).
+- **Checked before it starts**: name, launch prompt and log path are checked before a session is started.
+- **Real times**: `shepherd stamp` writes status lines with the real clock time, not a guess.
+
+## Which model
+
+The operator mostly reads, sums up and passes messages on, so a cheap model is enough: our own operator
+has always run on Sonnet at medium effort. Keep the expensive models for the sessions that do the hard
+work; `roles` in the config says which tool, model and effort each role uses.
 
 ## Where it stops
 
@@ -81,7 +130,7 @@ shepherd needs a code agent to drive it: the **operator** (Claude Code, OpenCode
 skill in [`skills/operator/`](skills/). It starts sessions by role and model, delivers and verifies
 every message, relays between tools (Claude Code sessions can message each other, OpenCode and Codex
 sessions cannot), watches the inbox and each worker's context length and errors, resumes after a
-reboot, and writes a hand-over page daily. It decides nothing.
+reboot, and writes a hand-over page daily. It suggests; you decide.
 
 You remember two commands; everything else is the operator's job:
 

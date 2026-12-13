@@ -1,19 +1,67 @@
 # shepherd-dispatch
 
+<p align="center"><img src="https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-banner.jpg" width="100%" alt="Ein Deutscher Schäferhund mit Headset sitzt am Einsatzpult in einer Holzhütte am Wiesenrand; fünf kleine Roboter arbeiten verteilt auf den Hügeln, jeder mit einem Funkgerät"></p>
+
 [English](README.md) · [中文](README.zh-CN.md) · Deutsch
 
 [![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
 
 > Entwurf – noch nicht gegengelesen.
 
-**Sitzungsregister und Bote für eine Person, die viele KI-Coding-Sitzungen in Terminals führt.**
-Man gibt die *Rolle* einer Sitzung an; shepherd startet das passende Werkzeug mit dem passenden Modell in
-einem tmux-Fenster, notiert die native Sitzungs-ID und das tatsächlich antwortende Modell, stellt
-Nachrichten zu und prüft den Empfang, sammelt Statuszeilen und Anfragen aus allen Logs in einem
-Posteingang und holt nach einem Neustart alle Sitzungen mit einem Befehl zurück.
+**Ein Operator-Agent führt viele KI-Coding-Sitzungen in Terminals; man spricht nur mit dem Operator.**
 
-Es trifft keine Entscheidungen. Python ≥ 3.9, nur Standardbibliothek. Interaktiv: Claude Code und
-OpenCode; ohne Oberfläche zusätzlich Codex; weitere Werkzeuge als Plug-in.
+Es gibt zwei Ebenen:
+
+- **Die Kommandozeile** (`shepherd`) führt Buch und trägt aus: Sie startet Sitzungen nach Rolle in tmux
+  und erfasst jede, stellt Nachrichten zu und prüft den Empfang, sammelt Statuszeilen und Anfragen aller
+  Sitzungen in einem Posteingang und holt Sitzungen nach einem Neustart zurück. Sie entscheidet nichts.
+- **Der Operator** ist ein Code-Agent – Claude Code, OpenCode oder Codex – mit dem Skill von shepherd
+  ([`skills/operator/`](skills/)). Er liest Logs und Posteingang, fasst zusammen, wägt ab und macht
+  Vorschläge. Man spricht nur mit ihm; entscheiden tut man selbst.
+
+Python ≥ 3.9, nur Standardbibliothek. Interaktiv: Claude Code und OpenCode; ohne Oberfläche zusätzlich
+Codex; weitere Werkzeuge als Plug-in.
+
+## Warum
+
+![Links ohne Disponenten: ein Mensch rennt zwischen den Robotern hin und her, Zettel fliegen davon, ein Roboter schläft, zwei ziehen an derselben Karte. Rechts mit: der Mensch sitzt auf einer Bank und sagt einen Satz ins Funkgerät, der Schäferhund gibt ihn weiter, jeder Roboter arbeitet an seinem Platz](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-before-after.jpg)
+
+Ab ein paar Sitzungen rennt man zwischen Fenstern hin und her: Prompts einfügen, nachsehen, wer fertig
+ist, wer hängt, wer vor einer Stunde etwas gefragt hat, und nach einem Neustart jede Sitzung wiederfinden.
+Mit shepherd sagt man dem Operator einen Satz; er gibt ihn weiter, führt Buch und meldet, was zurückkommt.
+
+## Was es kann
+
+![Sechs Bilder: ein Operator für alle; nach Rolle starten, automatisch erfasst; Nachrichten über alle Tools, Zustellung geprüft; hört immer mit, weckt den Operator; wer macht was, wer hängt, wer übergibt; nach dem Neustart ein Befehl, saubere Übergabe](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-features.de.jpg)
+
+<!-- features:start (generated from docs/img/captions.json) -->
+
+- **Ein Operator für alle** – Der Operator ist ein Code-Agent (Claude Code, OpenCode oder Codex) mit dem Skill von shepherd; er liest die Logs, fasst zusammen, wägt ab und macht Vorschläge. Man spricht nur mit ihm.
+- **Nach Rolle starten, automatisch erfasst** – `shepherd start --role` wählt Tool, Modell und Effort aus der Konfiguration; vorher prüft es Name, Start-Prompt und Log-Pfad, danach hält es die Sitzungs-ID des Tools und das Modell fest, das wirklich geantwortet hat.
+- **Nachrichten über alle Tools, Zustellung geprüft** – `send` fügt eine Nachricht in das tmux-Fenster der Sitzung ein und prüft im Transkript dieser Sitzung, ob sie angekommen ist; `relay` reicht Nachrichten von einer Sitzung zur anderen weiter, auch zwischen Claude-Code- und OpenCode-Sitzungen.
+- **Hört immer mit, weckt den Operator** – `inbox` liest im Hintergrund die Logs aller laufenden Sitzungen und sammelt Statuszeilen und Anfragen in einem Posteingang; eine Zeile mit fertig, hängt oder Markierung (`shepherd notify`) weckt den Operator (`inbox --wake`).
+- **Wer macht was, wer hängt, wer übergibt** – `ls`, `status`, `inbox unread`, `usage`: wer läuft, wer hängt, wer auf ein OK wartet, wessen Kontext fast voll ist (Hinweis zur Übergabe bei etwa 80 % / 90 %).
+- **Nach dem Neustart ein Befehl, saubere Übergabe** – Nach einem Neustart öffnet `shepherd up` die laufenden Sitzungen über ihre Sitzungs-IDs wieder, ein paar auf einmal; `eod --handover` geht die Übergabe-Checkliste durch und füllt den Start-Prompt des nächsten Operators.
+
+<!-- features:end -->
+
+Außerdem, nicht im Bild:
+
+- **Erster Start gemeinsam**: Das erste `shepherd op` fragt nach der Sprache, listet die gefundenen
+  Agent-Werkzeuge und richtet Rollen, Ordner und eine Probesitzung gemeinsam mit einem ein.
+- **Auch auf dem Handy**: Mit `operator.remote_control` startet (und setzt fort) der Operator mit der
+  Remote Control von Claude Code; man kann ihn in der Claude-App verfolgen und ihm antworten.
+- **Drei Ebenen**: ein eigener Lead-Chat pro Aufgabe → der Operator → ausführende Sitzungen. Vorlagen für
+  Aufgabenkarten, Start-Prompts, Regeln und Übergaben liegen in [`templates/`](templates/), das
+  Lead-Playbook in [`playbook/lead.md`](playbook/lead.md).
+- **Vor dem Start geprüft**: Name, Start-Prompt und Log-Pfad werden vor dem Start einer Sitzung geprüft.
+- **Echte Uhrzeit**: `shepherd stamp` schreibt Statuszeilen mit der echten Uhrzeit, nicht geschätzt.
+
+## Welches Modell
+
+Der Operator liest vor allem, fasst zusammen und gibt Nachrichten weiter; ein günstiges Modell reicht:
+Unser eigener Operator läuft seit jeher mit Sonnet bei Effort medium. Die teuren Modelle bleiben für die
+Sitzungen mit der schweren Arbeit; `roles` in der Konfiguration legt Werkzeug, Modell und Effort je Rolle fest.
 
 ## Abgrenzung
 
@@ -72,7 +120,7 @@ Codex) mit dem Skill aus [`skills/operator/`](skills/). Er startet Sitzungen nac
 stellt jede Nachricht zu und prüft sie, leitet zwischen Werkzeugen weiter (Claude-Code-Sitzungen
 erreichen einander, OpenCode- und Codex-Sitzungen nicht), beobachtet Posteingang, Kontextlänge und
 Fehler jeder Sitzung, nimmt nach einem Neustart alles wieder auf und schreibt täglich eine
-Übergabeseite. Er entscheidet nichts.
+Übergabeseite. Er macht Vorschläge; entscheiden tut man selbst.
 
 Sie merken sich zwei Befehle, alles andere erledigt der Operator:
 

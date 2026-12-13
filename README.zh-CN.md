@@ -1,13 +1,57 @@
 # shepherd-dispatch
 
+<p align="center"><img src="https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-banner.jpg" width="100%" alt="德国牧羊犬戴着耳麦坐在牧场边小木屋的调度台前，五个小机器人散在山坡上各干各的，身上都别着对讲机"></p>
+
 [English](README.md) · 中文 · [Deutsch](README.de.md)
 
 [![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
 
-**一个人带一群终端 AI 会话时用的会话台账 + 投递员。**
-你说这个会话是哪个*角色*，shepherd 用对应的工具和模型在 tmux 窗口里起它，记下工具自己的原生会话 id 和实际回话的模型；替你把话送进会话并核实收到；把各会话日志里的状态行和请求收进一个收件箱；机器重启后一条命令把会话都接回来。
+**一个总务替你管一群终端里的 AI 会话；你只跟总务说话。**
 
-它不替人做决定。Python ≥ 3.9，只用标准库。交互会话支持 Claude Code 和 OpenCode，无头运行另支持 Codex，别的工具可以插进来。
+分两层：
+
+- **命令行**（`shepherd`）管记账和跑腿：按角色在 tmux 里起会话、每个都记账，替你送话并核实收到，
+  把各会话日志里的状态行和请求收进一个收件箱，重启后把会话接回来。它不做决定。
+- **总务**是一个 code agent（Claude Code、OpenCode 或 Codex 都可以），装着 shepherd 的技能包
+  （[`skills/operator/`](skills/)）跑。它读日志和收件箱，汇总、判断、给建议。人只跟总务说话，拍板的是你。
+
+Python ≥ 3.9，只用标准库。交互会话支持 Claude Code 和 OpenCode，无头运行另支持 Codex，别的工具可以插进来。
+
+## 为什么要它
+
+![左：没有调度，人在机器人之间来回跑、手里的纸条被风吹走，有的机器人睡着、有的抢同一张卡；右：人坐在长椅上对着对讲机说一句，德牧在调度台转出去，每个机器人在自己的位置干自己的活](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-before-after.jpg)
+
+会话一多，人就在窗口之间来回跑：贴起跑话、看谁做完了、谁卡住了、谁一小时前问了你一句，机器一重启还得一个个找回来。
+有了 shepherd，你对总务说一句，它传下去、记好账，回来的结果再告诉你。
+
+## 能做什么
+
+![六格图：一个总务管全部；按角色起会话、自动记账；谁跟谁都能传话、确认送到；后台一直在听、有事叫醒总务；谁在干什么、谁卡住、谁该换班；重启一条命令接回、换班有交接](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-features.zh.jpg)
+
+<!-- features:start (generated from docs/img/captions.json) -->
+
+- **一个总务管全部：你只跟它说** – 总务是一个 code agent（Claude Code、OpenCode 或 Codex），装着 shepherd 的技能包；它读日志、汇总、判断、给建议，你只跟它说话。
+- **按角色起会话，自动记账** – `shepherd start --role` 按配置选工具、模型和 effort；起之前先查名字、起跑话、日志路径，起来后记下工具自己的会话 id 和实际应答的模型。
+- **谁跟谁都能传话，确认送到** – `send` 把话贴进会话的 tmux 窗口，再到那个会话自己的对话记录里核对收到没有；`relay` 把一个会话的话转给另一个，Claude Code 和 OpenCode 会话之间也能转。
+- **后台一直在听，有事叫醒总务** – `inbox` 在后台扫所有在跑会话的日志，状态行和请求收进一个收件箱；有做完、卡住或标记的一行（`shepherd notify`）就叫醒总务（`inbox --wake`）。
+- **谁在干什么、谁卡住、谁该换班** – `ls`、`status`、`inbox unread`、`usage`：谁在跑、谁卡住、谁在等你确认、谁的上下文快满了（约 80 % / 90 % 提示换班）。
+- **重启一条命令接回，换班有交接** – 重启后 `shepherd up` 按会话 id 把在跑的会话一批批接回；`eod --handover` 照交接清单走一遍，填好下一任总务的起跑话。
+
+<!-- features:end -->
+
+图里没画、但也有的：
+
+- **第一次起来陪你配好**：第一次 `shepherd op` 先问语言，列出本机找到的 agent 工具，再跟你一起定角色、目录，走一遍试用会话。
+- **手机上也能看**：配置 `operator.remote_control` 打开时，总务起来（和续起）都带 Claude Code 的 Remote Control，用 Claude App 就能看、能回。
+- **三层**：每个任务一个你自己的指挥聊天 → 总务 → 执行会话。任务卡、起跑话、执行规矩、交接的模板在
+  [`templates/`](templates/)，指挥的做法在 [`playbook/lead.md`](playbook/lead.md)。
+- **起之前先查**：起会话前先查名字、起跑话、日志路径。
+- **真实时间**：`shepherd stamp` 打的状态行带真实时刻，不估。
+
+## 模型怎么选
+
+总务主要是读、汇总、传话，用便宜的模型就够：我们自己的总务一直用 Sonnet、effort medium。贵的模型留给干难活的会话；
+配置里的 `roles` 写每个角色用哪个工具、模型和 effort。
 
 ## 管到哪为止
 
@@ -69,7 +113,7 @@ shepherd eod --handover [-n]      # 总务交接：照清单走、生成下一�
 shepherd 要有一个 code agent 来开：**总务**（Claude Code、OpenCode 或 Codex 都行），装上
 [`skills/operator/`](skills/) 的技能。它按角色和模型起会话、投话并核到、在工具之间转话（Claude Code
 会话之间能互发，跟 OpenCode、Codex 的会话发不了）、盯收件箱和各会话的上下文长度、出错次数，重启后续起，
-每天写交接页。它不替人做决定。
+每天写交接页。它给建议，拍板的是你。
 
 你只记两条命令，其余都是总务的事：
 
