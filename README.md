@@ -1,4 +1,4 @@
-# shepherd-dispatch
+# 🐕‍🦺 shepherd-dispatch
 
 <p align="center"><img src="https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-banner.jpg" width="100%" alt="A German Shepherd with a headset sits at a dispatch desk in a wooden hut at the edge of a meadow; five small robots work across the hills, each with a walkie-talkie"></p>
 

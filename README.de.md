@@ -1,4 +1,4 @@
-# shepherd-dispatch
+# 🐕‍🦺 shepherd-dispatch
 
 <p align="center"><img src="https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-banner.jpg" width="100%" alt="Ein Deutscher Schäferhund mit Headset sitzt am Einsatzpult in einer Holzhütte am Wiesenrand; fünf kleine Roboter arbeiten verteilt auf den Hügeln, jeder mit einem Funkgerät"></p>
 
