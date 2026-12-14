@@ -6,56 +6,56 @@
 
 [![test](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/liyifreddy/shepherd-dispatch/actions/workflows/test.yml) [![PyPI](https://img.shields.io/pypi/v/shepherd-dispatch)](https://pypi.org/project/shepherd-dispatch/)
 
-**Ein Operator-Agent führt deine vielen KI-Coding-Sitzungen in Terminals; du sprichst nur mit dem Operator.**
+**Ein Operator-Agent führt deine vielen KI-Coding-Sessions in Terminals; du sprichst nur mit dem Operator.**
 
 Es arbeitet auf zwei Ebenen:
 
-- **Die Kommandozeile** (`shepherd`) führt Buch und trägt aus: Sie startet Sitzungen nach Rolle in tmux
+- **Die Kommandozeile** (`shepherd`) führt Buch und trägt aus: Sie startet Sessions nach Rolle in tmux
   und erfasst jede, stellt Nachrichten zu und prüft, ob sie angekommen sind, sammelt Statuszeilen und
-  Anfragen aller Sitzungen in einem Posteingang und holt Sitzungen nach einem Neustart zurück. Sie
+  Anfragen aller Sessions in einem Posteingang und holt Sessions nach einem Neustart zurück. Sie
   entscheidet nichts.
 - **Der Operator** ist ein Code-Agent – Claude Code, OpenCode oder Codex – mit dem Skill von shepherd
   ([`skills/operator/`](skills/)). Er liest die Logs und den Posteingang, fasst zusammen, wägt ab und
   schlägt die nächsten Schritte vor. Du sprichst nur mit dem Operator; entscheiden tust du.
 
-Python ≥ 3.9, nur die Standardbibliothek. Claude Code und OpenCode werden für interaktive Sitzungen
+Python ≥ 3.9, nur die Standardbibliothek. Claude Code und OpenCode werden für interaktive Sessions
 unterstützt, Codex für Läufe ohne Oberfläche (headless); weitere Werkzeuge lassen sich anbinden.
 
 ## Warum
 
 ![Links ohne Disponenten: ein Mensch rennt zwischen den Robotern hin und her, Zettel fliegen davon, ein Roboter schläft, zwei ziehen an derselben Karte. Rechts mit: der Mensch sitzt auf einer Bank und sagt einen Satz ins Funkgerät, der Schäferhund gibt ihn weiter, jeder Roboter arbeitet an seinem Platz](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-before-after.jpg)
 
-Ab mehr als ein paar Sitzungen rennst du zwischen Fenstern hin und her: Prompts einfügen, nachsehen, wer
-fertig ist, wer hängt, wer dich vor einer Stunde etwas gefragt hat, und nach einem Neustart jede Sitzung
+Ab mehr als ein paar Sessions rennst du zwischen Fenstern hin und her: Prompts einfügen, nachsehen, wer
+fertig ist, wer hängt, wer dich vor einer Stunde etwas gefragt hat, und nach einem Neustart jede Session
 wiederfinden. Mit shepherd sagst du dem Operator einen Satz; er gibt ihn weiter, führt Buch und sagt dir,
 was zurückgekommen ist.
 
 ## Was es kann
 
-![Sechs Bilder: ein Operator führt die Truppe; nach Rolle starten, automatisch erfasst; Nachrichten über alle Tools, Zustellung geprüft; hört immer mit, weckt den Operator; wer arbeitet, wer hängt, wer übergibt; nach dem Neustart ein Befehl](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-features.de.jpg)
+![Sechs Bilder: ein Operator führt die Truppe; nach Rolle starten, automatisch erfasst; Nachrichten über alle Werkzeuge, Zustellung geprüft; hört immer mit, weckt den Operator; wer arbeitet, wer hängt, wer übergibt; nach dem Neustart ein Befehl](https://raw.githubusercontent.com/liyifreddy/shepherd-dispatch/master/docs/img/shepherd-dispatch-features.de.jpg)
 
 <!-- features:start (generated from docs/img/captions.json) -->
 
 - **Ein Operator führt die Truppe** – Der Operator ist ein Code-Agent (Claude Code, OpenCode oder Codex) mit dem Skill von shepherd; er liest die Logs, fasst zusammen, wägt ab und macht Vorschläge. Du sprichst nur mit ihm.
-- **Nach Rolle starten, automatisch erfasst** – `shepherd start --role` wählt Tool, Modell und Effort aus der Konfiguration; vorher prüft es Name, Start-Prompt und Log-Pfad, danach hält es die Sitzungs-ID des Tools und das Modell fest, das wirklich geantwortet hat.
-- **Nachrichten über alle Tools, Zustellung geprüft** – `send` fügt eine Nachricht in das tmux-Fenster der Sitzung ein und prüft im Transkript dieser Sitzung, ob sie angekommen ist; `relay` reicht Nachrichten von einer Sitzung zur anderen weiter, auch zwischen Claude-Code- und OpenCode-Sitzungen.
-- **Hört immer mit, weckt den Operator** – `inbox` liest im Hintergrund die Logs aller laufenden Sitzungen und sammelt Statuszeilen und Anfragen in einem Posteingang; eine Statuszeile „fertig“ oder „hängt“ oder eine markierte Zeile (`shepherd notify`) weckt den Operator (`inbox --wake`).
+- **Nach Rolle starten, automatisch erfasst** – `shepherd start --role` wählt Werkzeug, Modell und Effort aus der Konfiguration; vorher prüft es Name, Start-Prompt und Log-Pfad, danach hält es die Session-ID des Werkzeugs und das Modell fest, das wirklich geantwortet hat.
+- **Nachrichten über alle Werkzeuge, Zustellung geprüft** – `send` fügt eine Nachricht in das tmux-Fenster der Session ein und prüft im Transkript dieser Session, ob sie angekommen ist; `relay` reicht Nachrichten von einer Session zur anderen weiter, auch zwischen Claude-Code- und OpenCode-Sessions.
+- **Hört immer mit, weckt den Operator** – `inbox` liest im Hintergrund die Logs aller laufenden Sessions und sammelt Statuszeilen und Anfragen in einem Posteingang; eine Statuszeile „fertig“ oder „hängt“ oder eine markierte Zeile (`shepherd notify`) weckt den Operator (`inbox --wake`).
 - **Wer arbeitet, wer hängt, wer übergibt** – `ls`, `status`, `inbox unread`, `usage`: wer läuft, wer hängt, wer auf dein OK wartet, wessen Kontext fast voll ist (Übergabe-Empfehlung bei etwa 80 % / 90 %).
-- **Nach dem Neustart: ein Befehl** – Nach einem Neustart öffnet `shepherd up` die laufenden Sitzungen über ihre Sitzungs-IDs wieder, ein paar auf einmal; `eod --handover` geht die Übergabe-Checkliste durch und füllt den Start-Prompt des nächsten Operators.
+- **Nach dem Neustart: ein Befehl** – Nach einem Neustart öffnet `shepherd up` die laufenden Sessions über ihre Session-IDs wieder, ein paar auf einmal; `eod --handover` geht die Übergabe-Checkliste durch und füllt den Start-Prompt des nächsten Operators.
 
 <!-- features:end -->
 
 Außerdem, nicht im Bild:
 
 - **Erster Start gemeinsam mit dir**: Das erste `shepherd op` fragt nach deiner Sprache, listet die
-  gefundenen Agent-Werkzeuge auf und richtet Rollen, Ordner und eine Probesitzung gemeinsam mit dir ein.
+  gefundenen Agent-Werkzeuge auf und richtet Rollen, Ordner und eine Probe-Session gemeinsam mit dir ein.
 - **Auf dem Handy**: Mit `operator.remote_control` startet der Operator (auch beim Fortsetzen) mit
   eingeschalteter Remote Control von Claude Code; so kannst du ihn in der Claude-App verfolgen und ihm
   antworten.
-- **Drei Ebenen**: dein Lead-Chat pro Aufgabe → der Operator → ausführende Sitzungen (Worker). Vorlagen
+- **Drei Ebenen**: dein Lead-Chat pro Aufgabe → der Operator → ausführende Sessions (Worker). Vorlagen
   für Aufgabenkarten, Start-Prompts, Worker-Regeln und Übergaben liegen in [`templates/`](templates/),
   das Lead-Playbook in [`playbook/lead.md`](playbook/lead.md).
-- **Vor dem Start geprüft**: Name, Start-Prompt und Log-Pfad werden geprüft, bevor eine Sitzung startet.
+- **Vor dem Start geprüft**: Name, Start-Prompt und Log-Pfad werden geprüft, bevor eine Session startet.
 - **Echte Uhrzeit**: `shepherd stamp` schreibt Statuszeilen mit der echten Uhrzeit, nicht mit einer
   geschätzten.
 
@@ -64,18 +64,18 @@ Außerdem, nicht im Bild:
 Der Operator liest vor allem, fasst zusammen und gibt Nachrichten weiter; ein günstiges Modell reicht
 also. Unser eigener Operator lief mit OpenCode und Opus, mit OpenCode und DeepSeek sowie mit Codex; seit
 Mitte November 2026 läuft er mit Sonnet bei Effort medium, und das reicht. Heb dir die teuren Modelle für
-die Sitzungen mit der schweren Arbeit auf; `roles` in der Konfiguration legt fest, welches Werkzeug,
+die Sessions mit der schweren Arbeit auf; `roles` in der Konfiguration legt fest, welches Werkzeug,
 welches Modell und welchen Effort jede Rolle nutzt.
 
 ## Abgrenzung
 
 | | shepherd-dispatch | [wombat-gate](https://github.com/liyifreddy/wombat-gate) | [dingo-pack](https://github.com/liyifreddy/dingo-pack) | [boobook-watch](https://github.com/liyifreddy/boobook-watch) |
 |---|---|---|---|---|
-| kümmert sich um | Sitzungen: Start, Nachrichten, Status, Schließen, Fortsetzen | Commits: nur benannte Pfade, eine Warteschlange, Worktrees pro Aufgabe | die lokale Maschine: Speicher und CPU-Slots für schwere Jobs, Speicherschutz pro Sitzung | entfernte GPU-Maschinen: Watchdogs, Jobketten, Abschaltmarker |
-| macht nicht | committen, Speicher zuteilen, GPUs überwachen | Agenten starten | entscheiden, was läuft | Sitzungen verwalten |
+| kümmert sich um | Sessions: Start, Nachrichten, Status, Schließen, Fortsetzen | Commits: nur benannte Pfade, eine Queue, Worktrees pro Aufgabe | die lokale Maschine: Speicher und CPU-Slots für schwere Jobs, Speicherschutz pro Session | entfernte GPU-Maschinen: Watchdogs, Jobketten, Abschaltmarker |
+| macht nicht | committen, Speicher zuteilen, GPUs überwachen | Agenten starten | entscheiden, was läuft | Sessions verwalten |
 
 Sie greifen über die Konfiguration ineinander: Trag `dingo-pack session ... --` in shepherds
-`launcher_prefix` ein und lass die Sitzungen über wombat-gate committen.
+`launcher_prefix` ein und lass die Sessions über wombat-gate committen.
 
 ## Schnellstart
 
@@ -87,14 +87,14 @@ Sie greifen über die Konfiguration ineinander: Trag `dingo-pack session ... --`
    中文, Deutsch), listet die Agent-Werkzeuge auf diesem Rechner auf (installiert, startet, angemeldet,
    was shepherd damit kann) und startet den **Operator** – einen Code-Agenten –, der alles mit dir
    einrichtet: wofür es gedacht ist, wo Projekte und Logs liegen, wie viele Leads es gibt und wofür jeder
-   zuständig ist, welche Rolle welches Werkzeug und Modell nutzt, wie viele Sitzungen gleichzeitig laufen.
+   zuständig ist, welche Rolle welches Werkzeug und Modell nutzt, wie viele Sessions gleichzeitig laufen.
    Er schreibt die Konfiguration, eine Vorlage für den Start-Prompt und eine Übergabe-Checkliste in deiner
-   Sprache, führt `shepherd doctor` aus und geht eine Probesitzung mit dir durch: starten → Nachricht →
+   Sprache, führt `shepherd doctor` aus und geht eine Probe-Session mit dir durch: starten → Nachricht →
    zugestellt → geschlossen. Keine Fragen gewünscht: `shepherd init --defaults [--lang en|zh|de]` schreibt
    eine minimale Konfiguration (ein Operator, eine Worker-Rolle, mit dem ersten gefundenen
    Agent-Werkzeug). Eine Konfiguration mit `"language": "zh"` (en|zh|de) übernimmt die Statuswörter,
    Banner und Prompt-Zeilen dieser Sprache als Vorgabe; trag nur die Schlüssel ein, die abweichen sollen.
-3. **Benutzen**: Sag dem Operator, was gestartet werden soll; `shepherd attach` zeigt die Sitzungen; sag
+3. **Benutzen**: Sag dem Operator, was gestartet werden soll; `shepherd attach` zeigt die Sessions; sag
    „Feierabend“, dann übergibt er; am nächsten Tag wieder `shepherd op`.
 
 Ein komplettes Setup für eine Person mit mehreren Arbeitsbereichen (Forschung / Schreiben / Betrieb):
@@ -134,9 +134,9 @@ Exit-Codes: `0` ok · `1` Werkzeugfehler / Zeitüberschreitung · `2` ungültige
 ## Operator-Skill und shepherd up
 
 shepherd braucht einen Code-Agenten, der es bedient: den **Operator** (Claude Code, OpenCode oder
-Codex) mit dem Skill aus [`skills/operator/`](skills/). Er startet Sitzungen nach Rolle und Modell,
-stellt jede Nachricht zu und prüft die Zustellung, leitet zwischen Werkzeugen weiter (Claude-Code-Sitzungen
-können einander Nachrichten schicken, OpenCode- und Codex-Sitzungen nicht), beobachtet den Posteingang
+Codex) mit dem Skill aus [`skills/operator/`](skills/). Er startet Sessions nach Rolle und Modell,
+stellt jede Nachricht zu und prüft die Zustellung, leitet zwischen Werkzeugen weiter (Claude-Code-Sessions
+können einander Nachrichten schicken, OpenCode- und Codex-Sessions nicht), beobachtet den Posteingang
 sowie Kontextlänge und Fehler jedes Workers, nimmt nach einem Neustart alles wieder auf und schreibt
 täglich eine Übergabeseite. Er schlägt vor; du entscheidest.
 
@@ -161,34 +161,34 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 
 | | |
 |---|---|
-| `op` / `up` / `attach` | der Operator in diesem Terminal (außerhalb von tmux) / die tmux-Sitzung für heute, laufende Sitzungen werden fortgesetzt, nachdem die letzten Statuszeilen ihrer Logs gelesen wurden (Operator in Fenster 0 nur mit `operator.in_tmux`; `operator.remote_control` startet und setzt ihn mit eingeschalteter Remote Control von claude fort) / sie öffnen. Jeder Befehl ersetzt einen Hintergrund-Posteingang, der noch mit älterem Code läuft |
+| `op` / `up` / `attach` | der Operator in diesem Terminal (außerhalb von tmux) / die tmux-Session für heute, laufende Sessions werden fortgesetzt, nachdem die letzten Statuszeilen ihrer Logs gelesen wurden (Operator in Fenster 0 nur mit `operator.in_tmux`; `operator.remote_control` startet und setzt ihn mit eingeschalteter Remote Control von claude fort) / sie öffnen. Jeder Befehl ersetzt einen Hintergrund-Posteingang, der noch mit älterem Code läuft |
 | `doctor` | prüft tmux, Agent-CLIs, Konfiguration, Statusordner, Operator-Skill |
 | `init` | Ersteinrichtung: `--defaults [--lang]` schreibt ohne Fragen eine minimale Konfiguration; ohne die Option richtet der Operator alles mit dir ein (das tut auch `op`, wenn es keine Konfiguration gibt) |
-| `name` | der nächste Sitzungsname aus `naming.make` (Buchstaben laufen pro Arbeitsbereich weiter; `--reserve` hält ihn fest) |
-| `start` | startet eine Sitzung in einem tmux-Fenster; prüft vorher Name, Prompt und Log-Pfad; findet danach ihre native ID und das Modell, das geantwortet hat; `--name auto` bildet den Namen, `{name}` im Prompt und `prompt.footer` werden eingesetzt |
+| `name` | der nächste Session-Name aus `naming.make` (Buchstaben laufen pro Arbeitsbereich weiter; `--reserve` hält ihn fest) |
+| `start` | startet eine Session in einem tmux-Fenster; prüft vorher Name, Prompt und Log-Pfad; findet danach ihre native ID und das Modell, das geantwortet hat; `--name auto` bildet den Namen, `{name}` im Prompt und `prompt.footer` werden eingesetzt |
 | `run` | dasselbe ohne Oberfläche (headless); fragt einmal nach, wenn das Log keine Statuszeile hat |
-| `send` | fügt eine Nachricht in das Fenster einer Sitzung ein und prüft, ob sie in deren Transkript angekommen ist; länger als `send.max_bytes`: wird als Datei abgelegt, eingefügt wird nur „please read <file>“; `-n` zeigt Text, Fenster und ID, fügt nichts ein |
-| `stamp` / `notify` | eine Statuszeile mit der echten Uhrzeit (`status.stamp`) / eine Sitzung meldet sich beim Operator: eine markierte Zeile im Posteingang |
-| `usage` | belegter Kontext je laufender Sitzung (aus ihrem Transkript), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
-| `inbox` | liest die Logs der registrierten laufenden Sitzungen; neue Statuszeilen und Anfragen landen in einer Posteingangsdatei. Läuft er nicht, startet ihn der nächste shepherd-Befehl im Hintergrund; `--wake` wartet dann nur auf eine markierte Zeile |
+| `send` | fügt eine Nachricht in das Fenster einer Session ein und prüft, ob sie in deren Transkript angekommen ist; länger als `send.max_bytes`: wird als Datei abgelegt, eingefügt wird nur „please read <file>“; `-n` zeigt Text, Fenster und ID, fügt nichts ein |
+| `stamp` / `notify` | eine Statuszeile mit der echten Uhrzeit (`status.stamp`) / eine Session meldet sich beim Operator: eine markierte Zeile im Posteingang |
+| `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
+| `inbox` | liest die Logs der registrierten laufenden Sessions; neue Statuszeilen und Anfragen landen in einer Posteingangsdatei. Läuft er nicht, startet ihn der nächste shepherd-Befehl im Hintergrund; `--wake` wartet dann nur auf eine markierte Zeile |
 | `status` / `check` | Statuszeilen ins Register lesen / ein Log prüfen |
 | `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`) |
-| `close` / `eod` | eine Sitzung samt Fenster schließen / Liste zum Tagesende |
-| `resume` | Sitzungen über ihre native ID im jeweils eigenen Verzeichnis wieder öffnen, ein paar auf einmal, ohne Editor-Variablen |
+| `close` / `eod` | eine Session samt Fenster schließen / Liste zum Tagesende |
+| `resume` | Sessions über ihre native ID im jeweils eigenen Verzeichnis wieder öffnen, ein paar auf einmal, ohne Editor-Variablen |
 
 ## Nachrichten: `send`, `inbox`, `relay`
 
 `send` fügt eine Nachricht unter der Kopfzeile `[sender -> to · #id]` in das tmux-Fenster einer
-registrierten Sitzung ein und sucht dann `#id` im Transkript dieser Sitzung (Claude-Code-jsonl,
+registrierten Session ein und sucht dann `#id` im Transkript dieser Session (Claude-Code-jsonl,
 OpenCode-Datenbank). Steht sie noch im Eingabefeld: noch einmal Enter, nie öfter. Fehlt sie dann
 immer noch: Exit-Code 3 mit „use another channel“. Jeder Versuch ist eine Zeile in
 `<state_dir>/deliveries.tsv`.
 
-`inbox` liest nur die Logs der Sitzungen, die das Register als laufend führt – eine Sitzung mit einem
+`inbox` liest nur die Logs der Sessions, die das Register als laufend führt – eine Session mit einem
 neuen Namensschema wird also nie übersehen – und hängt neue Statuszeilen und Anfrage-Stichwörter an
-`<state_dir>/inbox.md` an. Eine laufende Sitzung ohne Log wird ebenfalls aufgeführt.
+`<state_dir>/inbox.md` an. Eine laufende Session ohne Log wird ebenfalls aufgeführt.
 
-`relay` (standardmäßig aus, `relay.enabled`): Eine Sitzung schreibt `RELAY -> <name>`, den Text, dann
+`relay` (standardmäßig aus, `relay.enabled`): Eine Session schreibt `RELAY -> <name>`, den Text, dann
 eine Leerzeile oder `END RELAY`; `inbox` stellt das per `send` zu, auch über Werkzeuggrenzen hinweg.
 Schutzregeln: Empfänger registriert und laufend, jeder Block nur einmal, eine Größenobergrenze, eine
 Ratenobergrenze pro Paar. Was nicht zugestellt wird, bleibt für einen Menschen im Posteingang. Details:
@@ -196,12 +196,12 @@ Ratenobergrenze pro Paar. Was nicht zugestellt wird, bleibt für einen Menschen 
 
 ## So arbeitest du damit
 
-Drei kurze Anleitungen, geschrieben aus dem Alltag mit vielen parallelen Sitzungen:
+Drei kurze Anleitungen, geschrieben aus dem Alltag mit vielen parallelen Sessions:
 
-- [Sitzungen starten und benennen](docs/de/sessions.md) – Rollen, welches Modell für welche Rolle, der Aufbau des Prompts, Namen
+- [Sessions starten und benennen](docs/de/sessions.md) – Rollen, welches Modell für welche Rolle, der Aufbau des Prompts, Namen
 - [Arbeit vergeben und Rückläufe einsammeln](docs/de/dispatch-and-inbox.md) – Karten, eine Liste offener Arbeit, send, Statuszeilen, Posteingang, Review
 - [Schließen, Tagesende und Fortsetzen](docs/de/closing-and-resume.md)
-- [Arbeitsweise](docs/de/operating-model.md) – du, ein Lead-Chat pro Aufgabe, ein Operator-Agent, Worker-Sitzungen; ein Tag; Ersteinrichtung; was wir von ähnlichen Werkzeugen übernommen haben. Lead-Playbook: [playbook/lead.md](playbook/lead.md); Vorlagen für Karte, Start-Prompt, Worker-Regeln und Übergabe: [templates/](templates/)
+- [Arbeitsweise](docs/de/operating-model.md) – du, ein Lead-Chat pro Aufgabe, ein Operator-Agent, Worker-Sessions; ein Tag; Ersteinrichtung; was wir von ähnlichen Werkzeugen übernommen haben. Lead-Playbook: [playbook/lead.md](playbook/lead.md); Vorlagen für Karte, Start-Prompt, Worker-Regeln und Übergabe: [templates/](templates/)
 
 Auch auf [English](docs/en/) und [中文](docs/zh/).
 
@@ -218,7 +218,7 @@ Werkzeuge: `"adapters": {"mytool": {"class": "my_module:MyAdapter"}}`, als Unter
 `shepherd.adapters.Adapter`.
 
 Das Register ist `<state_dir>/sessions.tsv` (Standard `~/.local/state/shepherd/`), eine Zeile pro
-Sitzung, unter einer Dateisperre geschrieben: `name role tool model effort window native_id cwd prompt_path prompt_sha256
+Session, unter einer Dateisperre geschrieben: `name role tool model effort window native_id cwd prompt_path prompt_sha256
 log_path state started ended note`. Zustände: `running · waiting · done · stuck · closed`, dazu shepherds
 eigene `starting · unverified · failed`.
 
@@ -227,7 +227,7 @@ eigene `starting · unverified · failed`.
 | Plattform | Claude Code | Codex | OpenCode |
 |---|---|---|---|
 | Linux | 🟡 nativer Ubuntu-24.04-Host mit tmux 3.4 (2026-12): `doctor`, `init --defaults`, alle 292 Tests inkl. Smoke-Test mit echtem tmux (start → send → inbox → resume, Ersatz-Agent) grün; Claude Code selbst dort nicht gelaufen; keine CI | 🟡 ebenso; nur headless | 🟡 ebenso |
-| WSL2 | ✅ 2026-11: Sitzungen gestartet, native Sitzungs-ID geprüft, Nachrichten zugestellt | ❔ Headless-Adapter nur mit Attrappen getestet | ✅ 2026-11: Sitzungen gestartet, Nachrichten zugestellt; ❔ Zustellprüfung und `resume` konnten den Sitzungsspeicher von OpenCode 2.0 damals nicht lesen (Fix in Arbeit) |
+| WSL2 | ✅ 2026-11: Sessions gestartet, native Session-ID geprüft, Nachrichten zugestellt | ❔ Headless-Adapter nur mit Attrappen getestet | ✅ 2026-11: Sessions gestartet, Nachrichten zugestellt; ❔ Zustellprüfung und `resume` konnten den Session-Speicher von OpenCode 2.0 damals nicht lesen (Fix in Arbeit) |
 | macOS | 🟡 tmux verfügbar (`brew install tmux`), nur POSIX; nicht getestet | 🟡 ebenso | 🟡 ebenso |
 | Natives Windows | ❌ benötigt tmux; nutze WSL2 | ❌ | ❌ |
 
