@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-14)
 
 ### Fixed
 - `resume` recognises opencode 2.x's input box (a `┃` bar with no prompt sign, over a
