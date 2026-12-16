@@ -140,50 +140,102 @@ _SGR = re.compile(r"\x1b\[([0-9;:]*)m")
 _OTHER_ESC = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-ln-z]|\][^\x07]*\x07|[()][A-Za-z0-9])")
 
 
-def _is_ghost(params, ghost_fg):
-    """Update dim/ghost state from one SGR parameter list. -> new state or None (unchanged)."""
+# Grey in the 256-colour table: 8 (bright black), the cube's r=g=b greys, and the greyscale ramp
+# from 236 to 250 (darker ones vanish on a dark background, lighter ones read as plain text).
+_GREY_256 = {"8", "59", "102", "145"} | {str(n) for n in range(236, 251)}
+
+
+def _grey_rgb(rgb):
+    """A true-colour foreground close to grey (channels within 24 of each other, mid brightness)."""
+    try:
+        v = [int(x) for x in rgb]
+    except ValueError:
+        return False
+    return len(v) == 3 and max(v) - min(v) <= 24 and 80 <= sum(v) / 3.0 <= 190
+
+
+def _sgr_apply(params, st, ghost_fg):
+    """Apply one SGR parameter list to the drawing state st (dim, inverse, fg, fg_ghost).
+    Dim (2 / 22), inverse (7 / 27) and the foreground colour (30-37, 90-97, 38;5;n, 38;2;r;g;b / 39)
+    are separate: 39 resets the colour only, so text drawn \\e[2m\\e[39m stays dim."""
     ps = re.split("[;:]", params) if params else ["0"]
-    state, i = None, 0
+    i = 0
     while i < len(ps):
         p = ps[i] or "0"
         if p in ("38", "48") and i + 1 < len(ps):
             if ps[i + 1] == "5" and i + 2 < len(ps):
                 if p == "38":
-                    state = ("38;5;" + ps[i + 2]) in ghost_fg
+                    code = "38;5;" + ps[i + 2]
+                    st["fg"], st["fg_ghost"] = code, code in ghost_fg or ps[i + 2] in _GREY_256
                 i += 3
                 continue
             if ps[i + 1] == "2" and i + 4 < len(ps):
                 if p == "38":
                     rgb = ps[i + 2:i + 5]
-                    grey = len(set(rgb)) == 1 and rgb[0].isdigit() and 90 <= int(rgb[0]) <= 180
-                    state = grey or ("38;2;" + ";".join(rgb)) in ghost_fg
+                    code = "38;2;" + ";".join(rgb)
+                    st["fg"], st["fg_ghost"] = code, code in ghost_fg or _grey_rgb(rgb)
                 i += 5
                 continue
-        if p in ("0", "22", "39"):
-            state = False
+        if p == "0":
+            st.update(dim=False, inv=False, fg="", fg_ghost=False)
         elif p == "2":
-            state = True
+            st["dim"] = True
+        elif p == "22":
+            st["dim"] = False
+        elif p == "7":
+            st["inv"] = True
+        elif p == "27":
+            st["inv"] = False
+        elif p == "39":
+            st["fg"], st["fg_ghost"] = "", False
         elif p.isdigit() and (30 <= int(p) <= 37 or 90 <= int(p) <= 97):
-            state = p in ghost_fg
+            st["fg"], st["fg_ghost"] = p, p in ghost_fg or p == "90"
         i += 1
-    return state
+
+
+def _cells(line, ghost_fg=()):
+    """The visible characters of one captured line with how each was drawn.
+    -> [(char, ghost, fg)]: ghost is True for text drawn dim, in a grey foreground or inverse (a
+    drawn cursor), i.e. suggestions / placeholders / prompt decoration nobody typed; fg is the
+    foreground code ("" = the terminal's default)."""
+    ghost_fg = set(ghost_fg or ())
+    st = {"dim": False, "inv": False, "fg": "", "fg_ghost": False}
+    out, pos = [], 0
+
+    def take(text):
+        g = st["dim"] or st["inv"] or st["fg_ghost"]
+        out.extend((c, g, st["fg"]) for c in _OTHER_ESC.sub("", text))
+
+    for m in _SGR.finditer(line):
+        take(line[pos:m.start()])
+        _sgr_apply(m.group(1), st, ghost_fg)
+        pos = m.end()
+    take(line[pos:])
+    return out
 
 
 def strip_ghost(line, ghost_fg=()):
-    """Drop text drawn dim (SGR 2) or in a configured ghost colour (suggestions, placeholders),
-    then all other escapes. -> plain text a human actually typed or the program printed bright."""
-    out, ghost, pos = [], False, 0
-    ghost_fg = set(ghost_fg)
-    for m in _SGR.finditer(line):
-        if not ghost:
-            out.append(line[pos:m.start()])
-        st = _is_ghost(m.group(1), ghost_fg)
-        if st is not None:
-            ghost = st
-        pos = m.end()
-    if not ghost:
-        out.append(line[pos:])
-    return _OTHER_ESC.sub("", "".join(out))
+    """Drop text drawn dim (SGR 2), inverse, or in a grey foreground (built-in greys or
+    send.ghost_sgr), then all other escapes. -> plain text a human actually typed or the program
+    printed bright."""
+    return "".join(c for c, g, _ in _cells(line, ghost_fg) if not g)
+
+
+def _shown(raw, n=200):
+    """A captured line as one printable line: ESC as \\e, tabs as spaces, cut to n characters."""
+    s = raw.replace("\x1b", "\\e").replace("\t", " ").replace("\r", "")
+    return s if len(s) <= n else s[:n] + "…"
+
+
+def _colour_reading(cells):
+    """How the counted characters were drawn, for a refusal note."""
+    fgs = sorted({fg for c, g, fg in cells if not g and c.strip()})
+    if not fgs:
+        return "nothing counted"
+    names = ["default colour" if not f else f for f in fgs]
+    hint = [f for f in fgs if f]
+    return ("counted as typed: drawn in %s, not dim / grey" % ", ".join(names)) + (
+        " (if that is a hint colour, add it to send.ghost_sgr)" if hint else "")
 
 
 def window_alive(cfg, window):
@@ -223,20 +275,51 @@ CHOICE_BOX = ("the window shows the 'resume from summary' choice box, not its in
 
 def input_box(cfg, window):
     """Text in the input box of `window` that a human typed, or "" / None (no box seen).
-    Captured with colours (-e) so dim suggestion text is not counted as typed."""
+    Captured with colours (-e) so dim / grey suggestion text is not counted as typed."""
+    d = input_box_detail(cfg, window)
+    return None if d is None else d["text"]
+
+
+def input_box_detail(cfg, window=None, screen=None):
+    """The input box of `window` (or of the captured `screen` text). -> None when no box is seen,
+    else {"text": what a human typed ("" when only hints), "raw": the box line as captured,
+    "reading": how its characters were drawn}.
+    The box line is found on the line with colours removed (a busy Claude Code draws its prompt sign
+    grey); only then is the grey / dim text in it dropped. When in doubt the text counts as a hint:
+    send checks the transcript afterwards anyway, and a message sent twice is better than one stuck."""
     sc = cfg["send"]
     if not sc.get("input_re"):
         return None
-    cap = _tmux(cfg, "capture-pane", "-p", "-e", "-t", window)
-    if cap.returncode != 0:
-        return None
+    if screen is None:
+        cap = _tmux(cfg, "capture-pane", "-p", "-e", "-t", window)
+        if cap.returncode != 0:
+            return None
+        screen = cap.stdout
     ghost_fg = sc.get("ghost_sgr") or ()
-    lines = [strip_ghost(l, ghost_fg) for l in cap.stdout.splitlines()]
-    box = [m for m in (re.match(sc["input_re"], l) for l in lines if l.strip()) if m]
-    if box:
-        return box[-1].group("input").strip()
-    return _bar_box(sc, lines, [_OTHER_ESC.sub("", _SGR.sub("", l))
-                                for l in cap.stdout.splitlines()])
+    raw = screen.splitlines()
+    cells = [_cells(l, ghost_fg) for l in raw]
+    plain = ["".join(c for c, _, _ in cs) for cs in cells]
+    for i in range(len(raw) - 1, -1, -1):
+        if not plain[i].strip():
+            continue
+        m = re.match(sc["input_re"], plain[i])
+        if m:
+            part = cells[i][m.start("input"):m.end("input")]
+            text = "".join(c for c, g, _ in part if not g).strip()
+            return {"text": text, "raw": raw[i], "reading": _colour_reading(part)}
+    where = []
+    text = _bar_box(sc, ["".join(c for c, g, _ in cs if not g) for cs in cells], plain, where=where)
+    if text is None:
+        return None
+    part = [x for k in where for x in cells[k]]
+    return {"text": text, "raw": " | ".join(raw[k] for k in where), "reading": _colour_reading(
+        [x for x in part if x[0] not in (sc.get("bar_chars") or ())])}
+
+
+def box_refusal(d):
+    """The refusal note for a box with text in it: the text, the line as captured, how it was read."""
+    return 'input box not empty: "%s" · line: %s · %s' % (
+        _shown(d["text"], 80), _shown(d["raw"]), d["reading"])
 
 
 def resume_choice(cfg, window=None, screen=None):
@@ -291,7 +374,7 @@ def answer_resume_choice(cfg, window, box):
     return box["options"][idx][1], ""
 
 
-def _bar_box(sc, lines, plain=None):
+def _bar_box(sc, lines, plain=None, where=None):
     """An input box drawn as a bar on its left with no prompt sign (opencode 2.x):
         ┃
         ┃  typed text (or a dim placeholder)
@@ -319,7 +402,16 @@ def _bar_box(sc, lines, plain=None):
         if not m or not m.group("rest").strip():
             break
         got.insert(0, m.group("rest").strip())
+        if where is not None:
+            where.insert(0, i)
         i -= 1
+    if where is not None and not got:           # only a placeholder: show the bar lines with text on them
+        src = plain or lines
+        i = k - 1
+        while i >= 0 and pat.match(src[i]):
+            if pat.match(src[i]).group("rest").strip():
+                where.insert(0, i)
+            i -= 1
     return " ".join(got)
 
 
@@ -413,7 +505,8 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
         return dict(out, refused=why)
     if ":" not in r["window"]:
         return dict(out, refused=_no_window(r))
-    out["input"] = input_box(cfg, r["window"])
+    det = input_box_detail(cfg, r["window"])
+    out["input"] = None if det is None else det["text"]
     if sc.get("spill", True) and body.strip() and _too_long(cfg, sender, to, body):
         out["spill"], body = _spill(cfg, to, body, sender, src_path, write=False)
     mid = msg_id(sender, to, body)
@@ -424,7 +517,7 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
     if out["input"] and resume_choice(cfg, r["window"]):
         out["refused"] = CHOICE_BOX
     elif out["input"] and _left_in_box(cfg, to, body, out["input"]) is None:
-        out["refused"] = "input box not empty"
+        out["refused"] = box_refusal(det)
     elif n < sc["min_bytes"] or n > sc["max_bytes"] or not body.strip():
         out["refused"] = "size %d bytes outside %d-%d" % (n, sc["min_bytes"], sc["max_bytes"])
     return out
@@ -457,7 +550,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     was_done = r["state"] == "done"
     if ":" not in r["window"]:
         return done(False, "refused", note=_no_window(r))
-    box = input_box(cfg, r["window"])
+    det = input_box_detail(cfg, r["window"])
+    box = None if det is None else det["text"]
     left = None
     if box and resume_choice(cfg, r["window"]):
         return done(False, "refused", note=CHOICE_BOX)
@@ -466,7 +560,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         # and verify it, instead of refusing; anything else in the box is someone's typing
         left = _left_in_box(cfg, to, body, box)
         if left is None:
-            return done(False, "refused", note="input box not empty")
+            return done(False, "refused", note=box_refusal(det))
     if left is not None:
         mid, n = left["id"], left.get("bytes", 0)
         extra = "already in the input box (an earlier send); pressed Enter"

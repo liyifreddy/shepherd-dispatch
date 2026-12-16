@@ -238,7 +238,7 @@ class SameInBox(BaseResume):
         os.environ["FAKE_TMUX_SUBMIT"] = "never"
         self.sh("send", "b2", "--text", "first message that stays")
         self.assertEqual(self.sh("send", "b2", "--text", "a different message"), 2)
-        self.assertEqual(self.deliveries()[-1]["note"], "input box not empty")
+        self.assertTrue(self.deliveries()[-1]["note"].startswith("input box not empty: "))
 
     def test_human_typing_is_refused(self):
         self.reg("b3")

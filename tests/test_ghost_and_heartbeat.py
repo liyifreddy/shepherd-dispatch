@@ -38,7 +38,7 @@ class Ghost(D):
         self.reg("b")
         for k in ("claude_typed", "claude_typed_after_ghost", "codex_typed", "opencode_typed"):
             self.pane(PANES[k]); p = self.plan()
-            self.assertEqual(p["refused"], "input box not empty", (k, p)); self.assertTrue(p["input"], k)
+            self.assertTrue(p["refused"].startswith("input box not empty: "), (k, p)); self.assertTrue(p["input"], k)
     def test_send_through_ghost(self):
         self.reg("b"); self.pane(PANES["claude_ghost"])
         self.sh("send", "b", "--text", "hello")

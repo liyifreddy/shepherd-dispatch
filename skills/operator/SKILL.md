@@ -169,7 +169,11 @@ you register the name by hand so the inbox lists its log.
 - Many sessions back at once: `shepherd resume A B C … [--send msg.md]` (or `--from-file`): one memory
   gate, waves of `resume.parallel`, each checked, one result table; their old status lines do not come
   back into the inbox. `send` refused with "input box not empty" only when the box holds other text: its
-  own earlier message left there gets an Enter and is verified.
+  own earlier message left there gets an Enter and is verified. The refusal quotes the box line as
+  captured (`\e[...` shown) and how it was read: before you tell anyone "there is unsent text in the
+  box", look at that line - text after `\e[2m` or in a grey colour is a hint nobody typed (if so,
+  add the colour to `send.ghost_sgr` and send again); pass the error on as a fact only when the line
+  shows real typing.
 - The waker is checked, not remembered: while you are registered and no `--wake` waits, every shepherd
   command prints `NOBODY WAITS ON THE INBOX` first, and (Claude Code, started by `shepherd op`) the Stop
   hook `shepherd hook stop` blocks the end of your turn until `--wake` runs again. Workers are never held

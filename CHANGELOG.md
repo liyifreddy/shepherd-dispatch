@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `send` no longer reads grey hint text as typed in a current Claude Code: the box line is found with
+  colours removed (a busy Claude Code draws its prompt sign grey, so the box was missed and an earlier
+  line starting with `>` could be read instead), dim / inverse / colour are tracked apart (`\e[2m\e[39m`
+  "Press up to edit queued messages" stays dim), and the grey ramp 236-250 and near-grey true colours
+  count as hints without listing them in `send.ghost_sgr`. When unsure, the text counts as a hint;
+  delivery is checked in the transcript afterwards anyway.
+- A refusal says what was in the box: `input box not empty: "<text>" · line: <the captured line, ESC
+  shown as \e> · <how it was read>`, in the output and in deliveries.tsv. New `dispatch.input_box_detail`.
+
 ## 0.1.5 (2026-12-16)
 
 ### Fixed
