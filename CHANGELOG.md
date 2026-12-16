@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (2026-12-16)
 
 ### Fixed
 - `skill install --force` backs the old skill up to `skill-backups/` next to the skills folder (e.g.
