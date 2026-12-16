@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 (2026-12-16)
 
 ### Fixed
 - `resume` / `up` recognise Claude Code's "Resume from summary" choice box, shown when a large session
@@ -28,6 +28,10 @@
   a new status line on a new decision. Language packs zh / de carry their own.
 - The operator skill: check the "replied after its log" hint before forwarding, committing, handing
   over and closing; a hand-over run headless by `op` never starts a command that stays in the foreground.
+
+### Docs
+- The German README follows the English one again; the four related tools use the same German terms;
+  the German feature figure is re-rendered.
 
 ## 0.1.3 (2026-12-14)
 
