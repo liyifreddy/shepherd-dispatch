@@ -7,9 +7,17 @@
   `~/.claude/skill-backups/shepherd-operator.bak-<time>`), not inside it, where Claude Code loaded the
   backup as a second skill of the same name; the newest 3 are kept, and it says where the backup went.
 - The "replied after its log" check follows the log a session last stamped into (`stamp --log <path>`)
-  when that is not the registered one: it compares with the newer of the two, and `ls` / `status`
-  say "<name> last stamped log X, not the registered Y" with the command to fix the registry; new
-  `shepherd relog <name> <log>` changes it. A session writing a second log no longer shows as late.
+  when that is not the registered one: it compares with the newer of the two, and `ls` (a line after
+  the table) / `status` (on the row) say "<name> last stamped log X, not the registered Y" with the
+  command to fix the registry; new `shepherd relog <name> <log>` changes it. A session writing a
+  second log no longer shows as late.
+
+### Added
+- `close` of an OpenCode session also takes its tab out of OpenCode's own tab bar (its `tabs.json`;
+  `SHEPHERD_OPENCODE_TABS` points elsewhere), where it stayed after the terminal was closed. Only the
+  tab: the session is kept, a running OpenCode need not stop, and the old file is kept in
+  `tab-backups/` in the state dir (newest 5). No tabs file, no such tab or an unreadable file: the
+  close goes on and the file is left as it is.
 
 ## 0.1.4 (2026-12-16)
 

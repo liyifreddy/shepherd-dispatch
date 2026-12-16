@@ -584,6 +584,12 @@ def cmd_ls(cfg, a):
     print("  ".join(k.ljust(w[k]) for k in cols))
     for r in rows:
         print("  ".join(r[k][:w[k]].ljust(w[k]) for k in cols))
+    role = cfg["operator"]["role"]
+    for r in rows:
+        if r.get("role") != role and r["state"] not in dispatch.NOT_CHECKED and r.get("log_path"):
+            other = dispatch.other_log_text(cfg, r, dispatch.reply_after_log(cfg, r))
+            if other:
+                print("· " + other)
     return 0
 
 
@@ -608,6 +614,14 @@ def cmd_close(cfg, a):
         if w in tmux_windows(cfg, s):
             k = tmux(cfg, "kill-window", "-t", r["window"])
             msg = "window closed" if k.returncode == 0 else "window not closed: " + k.stderr.strip()
+    if r["tool"] == "opencode" and r.get("native_id"):
+        try:
+            n = adapters.get(cfg, "opencode").close_tab(r["native_id"], os.path.join(cfg["state_dir"], "tab-backups"))
+        except (SystemExit, Exception) as e:      # the tab bar must never stop a close
+            n, msg = None, (msg + " · " if msg else "") + "opencode tab not closed: %s" % e
+        if n:
+            msg = (msg + " · " if msg else "") + "opencode tab closed (old tabs.json in %s)" % os.path.join(
+                cfg["state_dir"], "tab-backups")
     registry.update(cfg, a.name, state="closed", ended=stamp(),
                     note=(r["note"] + "; " if r["note"] else "") + (a.note or "closed"))
     print("%s closed%s" % (a.name, " · " + msg if msg else ""))

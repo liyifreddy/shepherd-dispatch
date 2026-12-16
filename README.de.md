@@ -81,7 +81,7 @@ Sie greifen über die Konfiguration ineinander: Trag `dingo-pack session ... --`
 
 1. **Installieren**: `pip install shepherd-dispatch` (Python ≥ 3.9, keine Abhängigkeiten), dann den
    Operator-Skill für Claude Code: `shepherd skill install` (kopiert ihn nach
-   `~/.claude/skills/shepherd-operator`; OpenCode / Codex: [`skills/README.md`](skills/README.md),
+   `~/.claude/skills/shepherd-operator`; `--force` ersetzt einen geänderten und legt den alten in `~/.claude/skill-backups/` ab; OpenCode / Codex: [`skills/README.md`](skills/README.md),
    `shepherd skill path` zeigt, wo er liegt). Aus einem Checkout dieses Repos stattdessen `pip install .`.
 2. **`shepherd op`**. Beim ersten Mal (noch keine Konfiguration) fragt es nach deiner Sprache (English,
    中文, Deutsch), listet die Agent-Werkzeuge auf diesem Rechner auf (installiert, startet, angemeldet,
@@ -172,8 +172,8 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 | `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
 | `inbox` | liest die Logs der registrierten laufenden Sessions; neue Statuszeilen und Anfragen landen in einer Posteingangsdatei. Läuft er nicht, startet ihn der nächste shepherd-Befehl im Hintergrund; `--wake` wartet dann nur auf eine markierte Zeile |
 | `status` / `check` | Statuszeilen ins Register lesen / ein Log prüfen |
-| `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`); vorne eine Zeile mit den Sessions, die nach der letzten Änderung ihres Logs noch geantwortet haben (aus ihren Transkripten), damit das ins Log kommt, bevor es weitergeleitet, committet, übergeben oder geschlossen wird |
-| `close` / `eod` | eine Session samt Fenster schließen (verweigert, solange sie nach der letzten Log-Änderung noch geantwortet hat; `--force`) / Liste zum Tagesende |
+| `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`); vorne eine Zeile mit den Sessions, die nach der letzten Änderung ihres Logs noch geantwortet haben (aus ihren Transkripten), damit das ins Log kommt, bevor es weitergeleitet, committet, übergeben oder geschlossen wird; nach der Tabelle je eine Zeile für Sessions, die zuletzt in ein anderes als das eingetragene Log gestempelt haben, mit dem Befehl `relog <name> <log>` zum Umtragen |
+| `close` / `eod` | eine Session samt Fenster schließen (verweigert, solange sie nach der letzten Log-Änderung noch geantwortet hat; `--force`); bei OpenCode auch ihren Tab in der Tab-Leiste von OpenCode (die Session bleibt, die alte `tabs.json` kommt nach `tab-backups/` im Statusordner) / Liste zum Tagesende |
 | `resume` | Sessions über ihre native ID im jeweils eigenen Verzeichnis wieder öffnen, ein paar auf einmal, ohne Editor-Variablen; Claude Codes Auswahl „Resume from summary“ wird zuerst beantwortet (`resume.summary_box.choose`, Standard: ganze Sitzung), erst dann gilt sie als fortgesetzt |
 
 ## Nachrichten: `send`, `inbox`, `relay`

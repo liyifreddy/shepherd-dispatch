@@ -76,7 +76,7 @@ commit through wombat-gate.
 ## Quick start
 
 1. **Install**: `pip install shepherd-dispatch` (Python ≥ 3.9, no dependencies), then the operator skill for
-   Claude Code: `shepherd skill install` (copies it to `~/.claude/skills/shepherd-operator`; OpenCode / Codex:
+   Claude Code: `shepherd skill install` (copies it to `~/.claude/skills/shepherd-operator`; `--force` replaces a changed one and keeps the old one in `~/.claude/skill-backups/`; OpenCode / Codex:
    [`skills/README.md`](skills/README.md), `shepherd skill path` shows where it is). From a checkout of this
    repo: `pip install .` instead.
 2. **`shepherd op`**. The first time (no config yet) it asks your language (English, 中文, Deutsch), lists
@@ -164,8 +164,8 @@ section of the config. Install the skill: [`skills/README.md`](skills/README.md)
 | `usage` | context used per live session (from its transcript), stuck / sent-back counts, hand-over advice at ~80 % / ~90 % |
 | `inbox` | scan the logs of registered live sessions; new status lines and requests go to one inbox file. Started in the background by the next shepherd command when it is not running; `--wake` then only waits for a marked line |
 | `status` / `check` | read status lines into the registry / check one log |
-| `ls` | print the registry (`--md`, `--tsv`, `--all`, `--long`); first a line naming sessions that replied after their log was last written (from their transcripts), so it gets into the log before it is forwarded, committed, handed over or closed |
-| `close` / `eod` | close a session and its window (refused while it replied after its log was last written; `--force`) / end-of-day list |
+| `ls` | print the registry (`--md`, `--tsv`, `--all`, `--long`); first a line naming sessions that replied after their log was last written (from their transcripts), so it gets into the log before it is forwarded, committed, handed over or closed; after the table, a line for each session that last stamped into a log other than the registered one, with the `relog <name> <log>` command that re-registers it |
+| `close` / `eod` | close a session and its window (refused while it replied after its log was last written; `--force`); for an OpenCode session also its tab in OpenCode's own tab bar (the session is kept, the old `tabs.json` goes to `tab-backups/` in the state dir) / end-of-day list |
 | `resume` | reopen sessions by native id in their own directory, a few at a time, without editor variables; Claude Code's "resume from summary" box is answered (`resume.summary_box.choose`, default the full session) before a session counts as resumed |
 
 ## Messages: `send`, `inbox`, `relay`

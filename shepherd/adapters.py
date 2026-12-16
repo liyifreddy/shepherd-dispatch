@@ -382,6 +382,54 @@ class OpenCode(Adapter):
     def db_path(self):
         return os.path.expanduser(os.environ.get("SHEPHERD_OPENCODE_DB", "~/.local/share/opencode/opencode.db"))
 
+    def tabs_path(self):
+        return os.path.expanduser(os.environ.get("SHEPHERD_OPENCODE_TABS",
+                                                 "~/.local/state/opencode/latest/tui/tabs.json"))
+
+    def close_tab(self, native_id, backup_dir, keep=5):
+        """Take this session's tab out of OpenCode's own tab bar (tabs.json: "global" and each "cwd" scope
+        hold "tabs" [{"sessionID", "title"}] and "unread" {id: ...}). The session itself is not touched; a
+        running OpenCode picks the file up. The old file is copied to backup_dir first (newest keep kept).
+        -> number of tabs closed, or None when there is no tabs file or it cannot be read."""
+        p = self.tabs_path()
+        if not native_id or not os.path.isfile(p):
+            return None
+        try:
+            with open(p, "rb") as fh:
+                raw = fh.read()
+            t = json.loads(raw.decode("utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(t, dict):
+            return None
+        scopes = [t.get("global")] + list((t.get("cwd") or {}).values())
+        gone, changed = 0, False
+        for s in scopes:
+            if not isinstance(s, dict):
+                continue
+            tabs = s.get("tabs") or []
+            keep_tabs = [x for x in tabs if not (isinstance(x, dict) and x.get("sessionID") == native_id)]
+            gone += len(tabs) - len(keep_tabs)
+            if "tabs" in s:
+                s["tabs"] = keep_tabs
+            if isinstance(s.get("unread"), dict) and native_id in s["unread"]:
+                s["unread"].pop(native_id)
+                changed = True
+            changed = changed or len(tabs) != len(keep_tabs)
+        if not changed:
+            return 0
+        os.makedirs(backup_dir, exist_ok=True)
+        with open(os.path.join(backup_dir, "tabs-%s.json" % datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")),
+                  "wb") as fh:
+            fh.write(raw)
+        for old in sorted(f for f in os.listdir(backup_dir) if f.startswith("tabs-"))[:-keep]:
+            os.remove(os.path.join(backup_dir, old))
+        tmp = p + ".tmp-shepherd"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(t, fh, ensure_ascii=False)
+        os.replace(tmp, p)
+        return gone
+
     def _connect(self):
         return sqlite3.connect("file:%s?mode=ro" % self.db_path(), uri=True, timeout=5)
 

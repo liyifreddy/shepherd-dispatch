@@ -46,6 +46,7 @@ class Base(unittest.TestCase):
             "SHEPHERD_STATE_DIR": os.path.join(self.t, "state"),
             "SHEPHERD_CLAUDE_PROJECTS": os.path.join(self.t, "claude_projects"),
             "SHEPHERD_OPENCODE_DB": os.path.join(self.t, "opencode.db"),
+            "SHEPHERD_OPENCODE_TABS": os.path.join(self.t, "opencode-tabs.json"),
             "SHEPHERD_CONFIG": os.path.join(self.t, "config.json"),
             "FAKE_MODE": "good",
             "SHEPHERD_INBOX_AUTOSTART": "0",

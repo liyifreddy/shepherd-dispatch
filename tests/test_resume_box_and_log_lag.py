@@ -245,6 +245,8 @@ class LogLag(BaseResume):
         self.assertNotIn("REPLIED AFTER", self.out)
         self.assertIn("t8 last stamped log %s, not the registered %s" % (other, log), self.out)
         self.assertIn("shepherd relog t8 %s" % other, self.out)
+        self.assertEqual(self.sh("ls"), 0)
+        self.assertIn("· t8 last stamped log %s, not the registered %s" % (other, log), self.out)
         self.assertEqual(self.sh("close", "t8"), 0, self.err)
 
     def test_relog(self):

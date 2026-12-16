@@ -65,7 +65,7 @@ Python ≥ 3.9，只用标准库。交互会话支持 Claude Code 和 OpenCode�
 ## 上手三步
 
 1. **装**：`pip install shepherd-dispatch`（Python ≥ 3.9，零依赖），再装 Claude Code 的总务技能：
-   `shepherd skill install`（拷到 `~/.claude/skills/shepherd-operator`；OpenCode / Codex 见
+   `shepherd skill install`（拷到 `~/.claude/skills/shepherd-operator`；`--force` 覆盖改过的那份，旧的放 `~/.claude/skill-backups/`；OpenCode / Codex 见
    [`skills/README.md`](skills/README.md)，`shepherd skill path` 给出技能所在位置）。从本仓装：改用 `pip install .`。
 2. **`shepherd op`**。第一次（还没有配置）先问语言（English、中文、Deutsch），列出本机找到的 agent 工具
    （装没装、能不能跑、登没登录、shepherd 能拿它做什么），再起**总务**（一个 code agent）带你配：用来干什么、
@@ -146,8 +146,8 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 | `usage` | 各在跑会话的上下文用量（读会话记录）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
 | `inbox` | 扫登记表里在跑会话的日志，新状态行和请求进一个收件箱文件。没在跑时下一条 shepherd 命令在后台起一个；`--wake` 这时只等标记行 |
 | `status` / `check` | 状态行读进登记表 / 核一份日志 |
-| `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志 |
-| `close` / `eod` | 关会话和窗口（它在日志最后一次改动之后又回复过时不关，`--force` 才关）/ 收工清单 |
+| `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志；表后再给每个「最近 stamp 进的日志和登记的不一样」的会话打一行，带改登记的命令 `relog <名> <日志>` |
+| `close` / `eod` | 关会话和窗口（它在日志最后一次改动之后又回复过时不关，`--force` 才关）；OpenCode 会话顺带关掉 OpenCode 自己界面上的标签（会话不删，旧 `tabs.json` 留在状态目录 `tab-backups/`）/ 收工清单 |
 | `resume` | 按原生 id 在原目录续起会话，分批、去掉编辑器带进来的环境变量；Claude Code 弹「Resume from summary」选项框时先替它选（`resume.summary_box.choose`，默认原样续起），选完才算续上 |
 
 ## 传话：`send`、`inbox`、`relay`

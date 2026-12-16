@@ -1962,12 +1962,7 @@ def reply_after_log_text(cfg, r, res):
     ic = cfg["inbox"]
     if not res:
         return ""
-    other = ""
-    if res.get("other_log"):
-        other = handover_fill(ic.get("other_log_item") or
-                              "{name} last stamped log {seen}, not the registered {log} (to re-register: "
-                              "shepherd relog {name} {seen})",
-                              {"name": r["name"], "seen": res["other_log"], "log": r["log_path"]})
+    other = other_log_text(cfg, r, res)
     if res["state"] == "ok":
         return other
     if res["state"] == "late":
@@ -1977,6 +1972,16 @@ def reply_after_log_text(cfg, r, res):
         main = handover_fill(ic.get("reply_unknown_item") or "{name}: reply time unknown ({why})",
                              {"name": r["name"], "why": res["why"]})
     return main + ("; " + other if other else "")
+
+
+def other_log_text(cfg, r, res):
+    """"<name> last stamped log X, not the registered Y (...)" or "" when it writes the registered one."""
+    if not res or not res.get("other_log"):
+        return ""
+    return handover_fill(cfg["inbox"].get("other_log_item") or
+                         "{name} last stamped log {seen}, not the registered {log} (to re-register: "
+                         "shepherd relog {name} {seen})",
+                         {"name": r["name"], "seen": res["other_log"], "log": r["log_path"]})
 
 
 def handover_fill(text, f):
