@@ -21,7 +21,43 @@ def put(f, o):
         h.write(json.dumps(o) + "\n")
 
 
+def resume_box():
+    """REPL_RESUME_BOX set: before the input box, draw Claude Code's "resume from summary" choice box (the
+    screen of 2026-12-16) and take arrow keys / Enter from the terminal; the pick goes to REPL_RESUME_BOX."""
+    import termios, tty
+    opts = ["Resume from summary (instant, recommended)", "Resume full session as-is", "Don't ask again"]
+    cur, fd = 0, sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    tty.setcbreak(fd)
+    try:
+        while True:
+            sys.stdout.write("\x1b[2J\x1b[H  This session is 10h 20m old and 350k tokens.\r\n\r\n"
+                             "  Resuming the full session uses a lot of your usage limits. Resuming from a\r\n"
+                             "  summary uses less.\r\n\r\n")
+            for i, o in enumerate(opts):
+                sys.stdout.write("  %s %d. %s\r\n" % ("❯" if i == cur else " ", i + 1, o))
+            sys.stdout.write("\r\n  enter to confirm · esc to cancel")
+            sys.stdout.flush()
+            ch = os.read(fd, 1)
+            if ch in (b"\r", b"\n"):
+                break
+            if ch == b"\x1b":
+                seq = os.read(fd, 2)
+                if seq[-1:] == b"B":
+                    cur = min(cur + 1, len(opts) - 1)
+                elif seq[-1:] == b"A":
+                    cur = max(cur - 1, 0)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    with open(os.environ["REPL_RESUME_BOX"], "w") as h:
+        h.write(str(cur + 1))
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.flush()
+
+
 if "--resume" in a:
+    if os.environ.get("REPL_RESUME_BOX"):
+        resume_box()
     sid = a[a.index("--resume") + 1]
     f = os.path.join(d, sid + ".jsonl")
     for line in open(f, encoding="utf-8"):

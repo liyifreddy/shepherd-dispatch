@@ -70,6 +70,29 @@ if cmd == "paste-buffer":
         print("can't find window: %s" % t, file=sys.stderr); sys.exit(1)
     st.setdefault("_input", {})[t] = st.setdefault("_input", {}).get(t, "") + st["_buf"].pop(opt("-b"))
     save(); sys.exit(0)
+# FAKE_TMUX_RESUME_BOX: a resumed window first shows Claude Code's "resume from summary" choice box
+# (the screen of 2026-12-16): Down / Up move the mark, Enter picks (st["_boxpick"][target] = number).
+# "stuck": the box takes no keys. "late": the box comes only after the first look.
+BOX = os.environ.get("FAKE_TMUX_RESUME_BOX")
+BOX_OPTS = ["Resume from summary (instant, recommended)", "Resume full session as-is", "Don't ask again"]
+
+
+def box_open(t):
+    return BOX and ":" in (t or "") and t not in st.get("_boxpick", {})
+
+
+if cmd == "send-keys" and box_open(opt("-t")) and a[-1] in ("Down", "Up", "Enter"):
+    t = opt("-t")
+    st.setdefault("_boxkeys", {}).setdefault(t, []).append(a[-1])
+    if BOX != "stuck":
+        cur = st.setdefault("_boxcur", {}).get(t, 0)
+        if a[-1] == "Down":
+            st["_boxcur"][t] = min(cur + 1, len(BOX_OPTS) - 1)
+        elif a[-1] == "Up":
+            st["_boxcur"][t] = max(cur - 1, 0)
+        else:
+            st.setdefault("_boxpick", {})[t] = cur + 1
+    save(); sys.exit(0)
 if cmd == "send-keys":
     t = opt("-t"); en = st.setdefault("_enters", {}); en[t] = en.get(t, 0) + 1
     mode = os.environ.get("FAKE_TMUX_SUBMIT", "first")
@@ -104,6 +127,19 @@ if cmd == "send-keys":
     save(); sys.exit(0)
 if cmd == "capture-pane":
     pane = st.get("_pane", {}).get(opt("-t"))
+    if pane is None and box_open(opt("-t")):
+        t = opt("-t")
+        looks = st.setdefault("_boxlooks", {})
+        looks[t] = looks.get(t, 0) + 1
+        save()
+        if BOX != "late" or looks[t] > 1:
+            cur = st.get("_boxcur", {}).get(t, 0)
+            pane = ("✻ Crunched for 5m 44s\n\n" + "─" * 80 + "\n  This session is 10h 20m old and 350k tokens.\n\n"
+                    "  Resuming the full session uses a lot of your usage limits. Resuming from a\n  summary uses less.\n\n"
+                    + "\n".join("  %s %d. %s" % ("❯" if i == cur else " ", i + 1, o) for i, o in enumerate(BOX_OPTS))
+                    + "\n\n  enter to confirm · esc to cancel")
+        else:
+            pane = "loading session..."
     if pane is None and os.environ.get("FAKE_TMUX_PANE"):   # every window shows this (e.g. a trust box)
         pane = os.environ["FAKE_TMUX_PANE"]
     late = int(os.environ.get("FAKE_TMUX_BOX_LATE") or 0)   # the tool draws its box only after this many looks

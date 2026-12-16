@@ -82,7 +82,10 @@ PACKS = {
     "zh": {
         "config": {
             "prompt": {"first_line": "你是 {name}",
-                       "log_re": "(?:日志|[Ll]og)\\s*[:：]?\\s*((?:[A-Za-z]:[\\\\/]|/|~/)[^\\s；;，,）)]+?\\.md)"},
+                       "log_re": "(?:日志|[Ll]og)\\s*[:：]?\\s*((?:[A-Za-z]:[\\\\/]|/|~/)[^\\s；;，,）)]+?\\.md)",
+                       "footer_text": "日志 {log} 边做边写：每次向人报告关键信息、阶段结果、决定或改口（不管是用户直接在窗口里问的，"
+                                      "还是总务贴进来的），同时写进日志；随口的答复和闲话不用写，也不要流水账。有新决定或改口，"
+                                      "再打一行状态行（`shepherd stamp <词> · <说明> --log {log}`），它会叫醒总务转出去。"},
             "status": {"line_re": "(?i)^(?:[-*]\\s*)?(?:【状态[^】]*?(?:(?P<time>\\d{1,2}:\\d{2})[^】]*)?】\\s*"
                                   "|\\[status[^\\]]*?(?:(?P<time2>\\d{1,2}:\\d{2})[^\\]]*)?\\]\\s*"
                                   "|(?:状态|status)\\s*[:：]\\s*)(?P<word>[^·|]+?)\\s*[·|]\\s*\\S",
@@ -108,13 +111,26 @@ PACKS = {
                       "hung_stopped_msg": "锁被卡死的收件箱（pid {old}）握着，已{how}，再试一次",
                       "restart_msg": "收件箱已重起：旧 pid {old}（{how}），新 pid {pid}",
                       "bypass_banner": "收件箱 pid {pid} 卡死且杀不掉（状态 {state}，{when} 起），锁已换名绕开（{files}），"
-                                       "新收件箱在跑；卡住的进程要等重启才会消失"},
+                                       "新收件箱在跑；卡住的进程要等重启才会消失",
+                      "reply_after_log_banner": "日志之后又回复过：{items}（只是提示：转给指挥、提交、换班、关窗之前，"
+                                                "先让它把说过的补进日志）",
+                      "reply_after_log_item": "{name} {reply} 回复过，日志最后改于 {log}",
+                      "reply_unknown_item": "{name}：回复时间未知（{why}）",
+                      "close_refused_msg": "{item}：之后说的可能没进日志；先让它补，再关（或 close --force）"},
             "registry": {"lock_busy_msg": "{file} 的锁被 pid {pid}（{what}）握着 {secs} 秒，没办；下一步：{hint}"},
             "resume": {"cannot_banner": "续不起的在册会话 {n} 个：", "table_words": ["续上", "没续上"],
-                       "cannot_ls_banner": "{n} 个在册会话重启后续不起（{names}）：shepherd backfill -n"},
+                       "cannot_ls_banner": "{n} 个在册会话重启后续不起（{names}）：shepherd backfill -n",
+                       "summary_box": {"stopped_msg": "停在「Resume from summary」选项框（{why}）：到窗口里选"
+                                                      "（tmux attach；或 tmux send-keys -t {window} Down Enter 选原样续起），"
+                                                      "再 shepherd send"}},
             "tmux": {"hung_msg": "tmux 服务器没响应（pid {pid}，等了 {secs} 秒：tmux {cmd}）；"
                                  "可 kill -KILL {pid} 后 shepherd up 重建"},
-            "operator": {"handover_words": ["已移交"]},
+            "operator": {"handover_words": ["已移交"],
+                         "handover_progress_msg": "  在等 {prev} 交接 · 已 {min} 分钟（上限 {max}）· 它最后一步（{time}，{ago} 前）：{what}",
+                         "handover_failed_msg": "{prev} 没交接（{res}；上限 {max} 分钟）。它最后一步（{time}）：{what}。"
+                                                "无头输出：{out}。下一步：手动打开它（{resume}），让它在那里把交接做完"
+                                                "（照清单，再 `shepherd eod --handover`），然后再跑 `shepherd op`；"
+                                                "只是慢的话调大 operator.handover_timeout。"},
         },
         "words": ["进行中", "等待", "完成", "受阻", "已关闭"],
         "status_example": "【状态 14:05】完成 · 做了什么",
@@ -172,7 +188,14 @@ PACKS = {
     "de": {
         "config": {
             "prompt": {"first_line": "Du bist {name}",
-                       "log_re": "(?i)\\blog(?:datei|\\s+file)?\\s*[:=]?\\s*((?:[A-Za-z]:[\\\\/]|/|~/)[^\\s;,)]+?\\.md)"},
+                       "log_re": "(?i)\\blog(?:datei|\\s+file)?\\s*[:=]?\\s*((?:[A-Za-z]:[\\\\/]|/|~/)[^\\s;,)]+?\\.md)",
+                       "footer_text": "Halte dein Log {log} beim Arbeiten aktuell: Wenn du jemandem wichtige Informationen, ein "
+                                      "Zwischenergebnis, eine Entscheidung oder eine Planänderung mitteilst (dem Benutzer in "
+                                      "deinem Fenster oder auf eine Nachricht, die der Operator eingefügt hat), schreib es "
+                                      "gleichzeitig ins Log. Kurze Antworten und Smalltalk nicht; kein Protokoll jedes "
+                                      "Schritts. Bei einer neuen Entscheidung oder Änderung zusätzlich eine Statuszeile "
+                                      "(`shepherd stamp <Wort> · <Notiz> --log {log}`): sie weckt den Operator, der sie "
+                                      "weitergibt."},
             "status": {"aliases": {"läuft": "running", "wartet": "waiting", "fertig": "done", "hängt": "stuck",
                                    "geschlossen": "closed", "übergeben": "done"}},
             "inbox": {"keywords": ["bitte entscheiden", "bitte prüfen", "bitte weiterleiten", "hängt", "blockiert"],
@@ -198,16 +221,31 @@ PACKS = {
                       "restart_msg": "Posteingang neu gestartet: alte pid {old} ({how}), neue pid {pid}",
                       "bypass_banner": "POSTEINGANG pid {pid} HÄNGT UND LÄSST SICH NICHT BEENDEN (Status {state}, seit "
                                        "{when}); Sperren umbenannt ({files}), ein neuer läuft; der Prozess bleibt bis "
-                                       "zum Neustart"},
+                                       "zum Neustart",
+                      "reply_after_log_banner": "NACH DEM LOG GEANTWORTET: {items} (nur ein Hinweis: vor Weiterleiten, "
+                                                "Commit, Übergabe oder Schließen ins Log nachtragen lassen)",
+                      "reply_after_log_item": "{name} antwortete {reply}, Log zuletzt {log}",
+                      "reply_unknown_item": "{name}: Antwortzeit unbekannt ({why})",
+                      "close_refused_msg": "{item}: was danach gesagt wurde, fehlt vielleicht im Log; erst nachtragen "
+                                           "lassen, dann schließen (oder close --force)"},
             "registry": {"lock_busy_msg": "Sperre {file} seit {secs} s von pid {pid} ({what}) gehalten; nichts "
                                           "getan. Weiter: {hint}"},
             "resume": {"cannot_banner": "NICHT FORTSETZBAR: {n} registrierte Sitzung(en):",
                        "table_words": ["fortgesetzt", "nicht fortgesetzt"],
                        "cannot_ls_banner": "{n} registrierte Sitzung(en) nach einem Neustart nicht fortsetzbar "
-                                           "({names}): shepherd backfill -n"},
+                                           "({names}): shepherd backfill -n",
+                       "summary_box": {"stopped_msg": "steht im Auswahlfenster 'Resume from summary' ({why}): im Fenster "
+                                                      "antworten (tmux attach, oder tmux send-keys -t {window} Down Enter "
+                                                      "für die ganze Sitzung), dann shepherd send"}},
             "tmux": {"hung_msg": "tmux-Server antwortet nicht (pid {pid}, {secs} s bei `tmux {cmd}`); "
                                  "mit kill -KILL {pid} beenden, dann baut `shepherd up` die Sitzung neu"},
-            "operator": {"handover_words": ["übergeben"]},
+            "operator": {"handover_words": ["übergeben"],
+                         "handover_progress_msg": "  warte auf die Übergabe von {prev} · {min} von {max} min · letzter "
+                                                  "Schritt ({time}, vor {ago}): {what}",
+                         "handover_failed_msg": "{prev} hat nicht übergeben ({res}; Grenze {max} min). Letzter Schritt "
+                                                "({time}): {what}. Ausgabe: {out}. Weiter: von Hand öffnen ({resume}), "
+                                                "die Übergabe dort beenden (Checkliste, dann `shepherd eod --handover`), "
+                                                "dann wieder `shepherd op`; war es nur langsam: operator.handover_timeout erhöhen."},
         },
         "words": ["läuft", "wartet", "fertig", "hängt", "geschlossen"],
         "status_example": "[Status 14:05] fertig · was erledigt wurde",

@@ -6,7 +6,11 @@
 
 ## Eine Aufgabe, eine Sitzung; danach schließen
 
-`shepherd close <Name>` markiert die Sitzung als geschlossen und schließt ihr Fenster. Der letzte Abschnitt
+`shepherd close <Name>` markiert die Sitzung als geschlossen und schließt ihr Fenster. Hat sie nach der
+letzten Änderung ihres Logs noch geantwortet (mehr als `inbox.reply_after_log_minutes`, 5, später; aus
+ihrem Transkript gelesen), schließt `close` nicht und sagt es: das Gesagte fehlt vielleicht im Log. Erst
+nachtragen lassen, dann schließen; `--force` schließt trotzdem. `ls`, `up`, `op` und `inbox unread` zeigen
+denselben Hinweis für alle Sitzungen; nicht lesbar heißt „Antwortzeit unbekannt“. Der letzte Abschnitt
 jedes Logs sagt, wo die nächste Sitzung weitermacht (Stand, Abgaben mit vollem Pfad, nächster Schritt,
 was zuerst lesen), wird als Ganzes überschrieben und enthält nur den aktuellen Stand. Wird der Kontext
 lang oder beginnt eine neue Phase, startet man von diesem Abschnitt aus eine frische Sitzung.
@@ -45,7 +49,12 @@ shepherd resume --all-live -n
   --heavy --mem {mem} -- true`; `{mem}` = Anzahl × `resume.mem_per_session`); sagt es nein, wird nichts
   fortgesetzt (Exit 5). Dann öffnen sich die Sitzungen in Wellen zu `resume.parallel` (Standard 4,
   `--parallel`), `resume.gap_seconds` (Standard 3, `--gap`) auseinander; jede Welle wird geprüft (das
-  Eingabefeld des Werkzeugs erscheint binnen `resume.verify_seconds`), bevor die nächste startet.
+  Eingabefeld des Werkzeugs erscheint binnen `resume.verify_seconds`), bevor die nächste startet. Eine
+  große Claude-Code-Sitzung zeigt zuerst eine Auswahl („Resume from summary (instant, recommended)“ /
+  „Resume full session as-is“); deren markierte Zeile sieht wie ein gefülltes Eingabefeld aus. Die Auswahl
+  wird erkannt (`resume.summary_box`) und mit `choose` beantwortet (Standard `full`; `summary`; `ask` lässt
+  sie stehen); erst dann heißt es „resumed … picked …“. Bleibt sie stehen, heißt es „nicht fortgesetzt:
+  steht im Auswahlfenster“, und `--send` schickt nichts.
   `--send DATEI` schickt jedem geöffneten Fenster dieselbe Nachricht wie `shepherd send` (auch wenn das
   Eingabefeld nicht rechtzeitig erkannt wurde; send lehnt getippten Text weiter ab und prüft das Transkript). Am Ende
   eine Tabelle: Name · fortgesetzt / nicht fortgesetzt · Fenster · Grund. `--max N` begrenzt weiter einen

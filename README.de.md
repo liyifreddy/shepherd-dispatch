@@ -161,20 +161,20 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 
 | | |
 |---|---|
-| `op` / `up` / `attach` | der Operator in diesem Terminal (außerhalb von tmux) / die tmux-Session für heute, laufende Sessions werden fortgesetzt, nachdem die letzten Statuszeilen ihrer Logs gelesen wurden (Operator in Fenster 0 nur mit `operator.in_tmux`; `operator.remote_control` startet und setzt ihn mit eingeschalteter Remote Control von claude fort) / sie öffnen. Jeder Befehl ersetzt einen Hintergrund-Posteingang, der noch mit älterem Code läuft |
+| `op` / `up` / `attach` | der Operator in diesem Terminal (außerhalb von tmux) / die tmux-Session für heute, laufende Sessions werden fortgesetzt, nachdem die letzten Statuszeilen ihrer Logs gelesen wurden (Operator in Fenster 0 nur mit `operator.in_tmux`; `operator.remote_control` startet und setzt ihn mit eingeschalteter Remote Control von claude fort; wartet `op` auf die Übergabe des Vorgängers, sagt es jede Minute, auf wen, wie lange und was dessen letzter Schritt war) / sie öffnen. Jeder Befehl ersetzt einen Hintergrund-Posteingang, der noch mit älterem Code läuft |
 | `doctor` | prüft tmux, Agent-CLIs, Konfiguration, Statusordner, Operator-Skill |
 | `init` | Ersteinrichtung: `--defaults [--lang]` schreibt ohne Fragen eine minimale Konfiguration; ohne die Option richtet der Operator alles mit dir ein (das tut auch `op`, wenn es keine Konfiguration gibt) |
 | `name` | der nächste Session-Name aus `naming.make` (Buchstaben laufen pro Arbeitsbereich weiter; `--reserve` hält ihn fest) |
-| `start` | startet eine Session in einem tmux-Fenster; prüft vorher Name, Prompt und Log-Pfad; findet danach ihre native ID und das Modell, das geantwortet hat; `--name auto` bildet den Namen, `{name}` im Prompt und `prompt.footer` werden eingesetzt |
+| `start` | startet eine Session in einem tmux-Fenster; prüft vorher Name, Prompt und Log-Pfad; findet danach ihre native ID und das Modell, das geantwortet hat; `--name auto` bildet den Namen, `{name}` im Prompt und `prompt.footer` werden eingesetzt; der Standard-`prompt.footer_text` bittet die Session, was sie berichtet, gleich ins Log zu schreiben |
 | `run` | dasselbe ohne Oberfläche (headless); fragt einmal nach, wenn das Log keine Statuszeile hat |
 | `send` | fügt eine Nachricht in das Fenster einer Session ein und prüft, ob sie in deren Transkript angekommen ist; länger als `send.max_bytes`: wird als Datei abgelegt, eingefügt wird nur „please read <file>“; `-n` zeigt Text, Fenster und ID, fügt nichts ein |
 | `stamp` / `notify` | eine Statuszeile mit der echten Uhrzeit (`status.stamp`) / eine Session meldet sich beim Operator: eine markierte Zeile im Posteingang |
 | `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
 | `inbox` | liest die Logs der registrierten laufenden Sessions; neue Statuszeilen und Anfragen landen in einer Posteingangsdatei. Läuft er nicht, startet ihn der nächste shepherd-Befehl im Hintergrund; `--wake` wartet dann nur auf eine markierte Zeile |
 | `status` / `check` | Statuszeilen ins Register lesen / ein Log prüfen |
-| `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`) |
-| `close` / `eod` | eine Session samt Fenster schließen / Liste zum Tagesende |
-| `resume` | Sessions über ihre native ID im jeweils eigenen Verzeichnis wieder öffnen, ein paar auf einmal, ohne Editor-Variablen |
+| `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`); vorne eine Zeile mit den Sessions, die nach der letzten Änderung ihres Logs noch geantwortet haben (aus ihren Transkripten), damit das ins Log kommt, bevor es weitergeleitet, committet, übergeben oder geschlossen wird |
+| `close` / `eod` | eine Session samt Fenster schließen (verweigert, solange sie nach der letzten Log-Änderung noch geantwortet hat; `--force`) / Liste zum Tagesende |
+| `resume` | Sessions über ihre native ID im jeweils eigenen Verzeichnis wieder öffnen, ein paar auf einmal, ohne Editor-Variablen; Claude Codes Auswahl „Resume from summary“ wird zuerst beantwortet (`resume.summary_box.choose`, Standard: ganze Sitzung), erst dann gilt sie als fortgesetzt |
 
 ## Nachrichten: `send`, `inbox`, `relay`
 

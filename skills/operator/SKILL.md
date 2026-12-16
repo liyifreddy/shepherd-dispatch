@@ -75,7 +75,10 @@ If the user stops halfway, `shepherd op` later starts you again at the same stag
 `shepherd op` there (it resumes today's operator by native id, or starts the next one once the last
 has handed over). tmux holds only the other sessions; the user watches them with `shepherd attach`.
 If the last operator did not hand over, `op` gets it done first (prints a request to paste when it
-still runs; resumes it headless with the request when it is gone) and only then starts you. It prints
+still runs; resumes it headless with the request when it is gone) and only then starts you. While it
+waits it prints a line every `operator.handover_progress_seconds`: whom it waits for, for how long, and
+the last step in that operator's transcript; when `operator.handover_timeout` runs out it says where it
+stopped and what to do next (open it by hand and finish there, then `op` again). It prints
 "previous operator X handed over; hand-over page: <path>". Then, the start of shift:
 1. read the hand-over section of that page;
 2. `shepherd up -n` first to see which sessions it would resume (it reads every log's last status
@@ -91,6 +94,11 @@ still runs; resumes it headless with the request when it is gone) and only then 
 5. first report in one message: tmux session (`shepherd attach` opens it), then each open item of the
    page with its state now.
 If `up` did not run (you were started by hand): `shepherd resume --all-live --nudge`, a few at a time.
+A large Claude Code session asks on resume whether to resume "from summary" (its default; it compacts
+the session) or the full session as-is. `resume` / `up` answer it with `resume.summary_box.choose`
+(default: the full session) and only then say "resumed … picked …". "not resumed: stopped at the
+'resume from summary' choice box" means the box is still waiting: answer it in the window (or ask the
+user), then `shepherd send`; never report such a session as resumed.
 
 **End of day.** The user says "end of day": run `shepherd eod --handover` and work through the
 checklist it walks (section 8) until it says "handed over"; only then write your hand-over status
@@ -226,8 +234,20 @@ you register the name by hand so the inbox lists its log.
   list them with their log path in your log and your hand-over page; their logs are read by hand,
   since the inbox only scans registered sessions.
 - Close (`shepherd close <name> --note ...`) only when the log says delivered or told to stop, the work
-  is committed, the session is idle and its input box empty. A row whose window is long gone stays as
+  is committed, the session is idle, its input box empty, and it did not reply after its log (below). A row whose window is long gone stays as
   it is with a note; do not invent "closed".
+
+**Replied after its log.** The log is what leads and other chats read, so what a session says (to the
+user typing in its window, or to a message you pasted) must be in it. `ls`, `up`, `op` and `inbox
+unread` print "REPLIED AFTER ITS LOG: <name> replied HH:MM, log last written HH:MM" (`status` says it on
+the row) when its last reply came more than `inbox.reply_after_log_minutes` after the log's last
+change. Look at it at four points: **before you forward a result to a lead, before you commit its files,
+before you hand over, and before you close its window**. When the session is named, ask it (`shepherd
+send`) to put the key information, results, decisions or changes of plan it gave into its log (a new
+decision or change also gets a fresh status line), and wait for that before you go on. It is only a
+hint: a quick answer or small talk needs nothing; you judge. `close` refuses while the hint stands;
+`close --force` only after you checked. "reply time unknown" means its transcript cannot be read: look
+at the window yourself.
 
 ## 7 · Watching workers: context length and errors
 
@@ -255,6 +275,11 @@ For each live worker, at least when you report:
   hand-over page (done / open and who waits / first things / lessons, tmux session first); ⑥ next
   launch prompt filled from `operator.prompt_template`, config pointed at it (automatic); ⑦ registry
   marked handed-over (automatic); ⑧ last, your log's hand-over status line.
+- Before ① and ④, the "replied after its log" hint (section 6) for every session you close or commit.
+- When `op` resumes you **headless** to hand over, nobody can answer or interrupt you: do not run a
+  command that stays in the foreground (a watcher, `tail -f`, a guard loop: dingo-pack's `watch guard`
+  with no sub-command is one); use its one-shot form (`watch status`) or skip it. Such a command holds
+  the hand-over until the tool's own timeout, and the next operator waits.
 - `shepherd eod --handover` does ③ (draft), ⑥, ⑦, checks itself (prompt there, config points to it,
   the name `op` will start) and stops at the first gap, saying what is missing. Write the status line
   only after it says "handed over": `op` waits for the registry mark, so a status line written first

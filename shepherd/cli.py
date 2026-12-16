@@ -529,13 +529,18 @@ def cmd_status(cfg, a):
             shown = r["state"]
             if r["state"] == "done" and dispatch.window_alive(cfg, r["window"]):
                 shown = "done · window open"
-            out.append((r["name"], shown, why or "", raw))
-    for name, st, why, raw in out:
+            out.append((r["name"], shown, why or "", raw, dict(r)))
+    role = cfg["operator"]["role"]
+    for name, st, why, raw, r in out:
         line = "%-40s %-10s" % (name, st)
         if why:
             line += "  (%s)" % why
         elif a.verbose:
             line += "  " + raw
+        if r.get("role") != role and r["state"] not in dispatch.NOT_CHECKED and r.get("log_path"):
+            lag = dispatch.reply_after_log_text(cfg, r, dispatch.reply_after_log(cfg, r))
+            if lag:
+                line += "  · " + lag
         print(line)
     return 0
 
@@ -588,6 +593,15 @@ def cmd_close(cfg, a):
     if not r:
         err("not registered: %s" % a.name)
         return 2
+    lag = dispatch.reply_after_log(cfg, r) if r["state"] not in dispatch.NOT_CHECKED else None
+    if lag and lag["state"] == "late" and not a.force:
+        err(handover.fill(cfg["inbox"].get("close_refused_msg") or
+                          "{item}: what it said after that may be missing from its log; ask it to add it, "
+                          "then close (or close --force)", {"item": dispatch.reply_after_log_text(cfg, r, lag)}),
+            "not closed.")
+        return 3
+    if lag and lag["state"] == "unknown":
+        print(dispatch.reply_after_log_text(cfg, r, lag) + "; not checked")
     msg = ""
     if r["window"] and ":" in r["window"] and not a.keep_window:
         s, w = r["window"].split(":", 1)
@@ -892,6 +906,21 @@ def cmd_resume(cfg, a):
                 table.append((r["name"], False, window, why))
                 code = 1
                 continue
+            if ok == BOX:
+                # the window is open but waits for an answer: keep its window in the registry, never say
+                # resumed, send nothing
+                stopped = handover.fill(cfg["resume"]["summary_box"].get("stopped_msg") or
+                                        "stopped at the 'resume from summary' choice box ({why})",
+                                        {"why": why, "window": window})
+                registry.update(cfg, r["name"], window=window,
+                                note=(r["note"] + "; " if r["note"] else "") + "resume stopped at the choice box " + stamp())
+                err("%s not resumed: %s" % (r["name"], stopped))
+                if send_body is not None:
+                    err("%s: nothing sent (--send waits for the input box)" % r["name"])
+                table.append((r["name"], False, window, stopped))
+                if code == 0:
+                    code = 3
+                continue
             state = r["state"] if r["state"] in ("running", "waiting", "stuck") else "running"
             registry.update(cfg, r["name"], window=window, state=state, ended="",
                             note=(r["note"] + "; " if r["note"] else "") + "resumed " + stamp())
@@ -908,7 +937,10 @@ def cmd_resume(cfg, a):
                 if not ok and res.ok:
                     detail = "delivered (%s; %s)" % (why.replace("opened; ", ""), "sent as `shepherd send` does")
                 detail += " · send " + str(res)
-            print("resumed %s · id %s · %s%s" % (r["name"], sid, window, "" if ok else " · " + detail.split(" · send ")[0]),
+            if ok and why:
+                detail = "ready; " + why
+            print("resumed %s · id %s · %s%s" % (r["name"], sid, window,
+                                                 (" · " + why if why else "") if ok else " · " + detail.split(" · send ")[0]),
                   flush=True)
             if res is not None:
                 print("send %s · %s" % (r["name"], res), flush=True)
@@ -976,19 +1008,39 @@ def memory_gate(cfg, n):
     return ""
 
 
+BOX = "box"     # verify_opened: the window stopped at the resume choice box
+
+
 def verify_opened(cfg, opened):
     """Wait (resume.verify_seconds) until each new window shows its tool's input box. -> rows
-    (r, sid, window, True ready / None opened but not seen ready / False window gone, why)."""
+    (r, sid, window, True ready / None opened but not seen ready / False window gone / BOX stopped at
+    the "resume from summary" choice box, why). The choice box is answered with resume.summary_box.choose
+    (at most twice per window, the second time only if the box is still there after a few seconds)."""
     wait = float(cfg["resume"].get("verify_seconds", 60) or 0)
     left = {w: (r, sid) for r, sid, w in opened}
-    res = {}
+    res, picked = {}, {}            # picked: window -> [option text, tries, time of the last try]
     deadline = time.time() + wait
     while left:
         for w in list(left):
-            if not dispatch.window_alive(cfg, w):
+            alive = dispatch.window_alive(cfg, w)
+            # input box first, then the choice box: the choice box's marked line also reads as an input
+            # box, so a box drawn between the two looks is still caught by the second
+            ready = alive and (not cfg["send"].get("input_re") or dispatch.input_box(cfg, w) is not None)
+            box = dispatch.resume_choice(cfg, w) if alive else None
+            if not alive:
                 res[w] = (False, "window exited right after the resume (look: tmux capture-pane -p -t %s)" % w)
-            elif not cfg["send"].get("input_re") or dispatch.input_box(cfg, w) is not None:
-                res[w] = (True, "")
+            elif box is not None:
+                p = picked.get(w)
+                if p and (p[1] >= 2 or time.time() - p[2] < 3):
+                    continue                    # keys sent: give the screen time to move on
+                text, why = dispatch.answer_resume_choice(cfg, w, box)
+                if text is None:
+                    res[w] = (BOX, why)
+                else:
+                    picked[w] = [text, (p[1] if p else 0) + 1, time.time()]
+                    continue
+            elif ready:
+                res[w] = (True, "picked %r in the resume choice box" % picked[w][0] if w in picked else "")
             else:
                 continue
             del left[w]
@@ -996,7 +1048,10 @@ def verify_opened(cfg, opened):
             break
         time.sleep(min(1.0, max(0.05, wait / 20)))
     for w in left:
-        res[w] = (None, "opened; input box not recognised within %gs (window is open)" % wait)
+        if w in picked and dispatch.resume_choice(cfg, w) is not None:
+            res[w] = (BOX, "picked %r, the box is still there after %gs" % (picked[w][0], wait))
+        else:
+            res[w] = (None, "opened; input box not recognised within %gs (window is open)" % wait)
     return [(r, sid, w) + res[w] for r, sid, w in opened]
 
 
@@ -1569,11 +1624,39 @@ def op_get_handover(cfg, a, prev):
         fh.write(req + "\n")
     out = os.path.join(cfg["state_dir"], "operator", "handover-%s.out" % prev["name"])
     os.makedirs(os.path.dirname(out), exist_ok=True)
+    started = time.time()
+
+    def last_step():
+        """(HH:MM, how long ago, what) of the newest entry in the predecessor's transcript."""
+        try:
+            turn = ad.last_turn(prev["cwd"], sid)
+        except Exception:
+            turn = None
+        if not turn or not turn.get("last") or turn["last"] < started - 5:
+            return "-", "-", "nothing new in its transcript yet" if turn else "its transcript cannot be read"
+        ago = int(time.time() - turn["last"])
+        return dispatch._hm(cfg, turn["last"]), ("%dm%02ds" % (ago // 60, ago % 60)), turn.get("what") or "?"
+
+    def progress(secs):
+        t, ago, what = last_step()
+        return handover.fill(op.get("handover_progress_msg") or
+                             "  waiting for {prev} to hand over · {min} of {max} min · its last step ({time}, {ago} ago): {what}",
+                             {"prev": prev["name"], "min": secs // 60, "max": timeout // 60, "time": t, "ago": ago,
+                              "what": what})
     res = handover.run_headless_until(
         cmd, prev["cwd"], out, lambda: handed_over(registry.find(registry.load(cfg), prev["name"])),
-        timeout, float(op.get("handover_poll", 5)), print)
+        timeout, float(op.get("handover_poll", 5)), lambda s: print(s, flush=True), progress,
+        op.get("handover_progress_seconds", 60))
     if res != "done":
-        err("%s did not hand over (%s); output in %s" % (prev["name"], res, out),
+        t, _, what = last_step()
+        _, rargv = ad.resume_interactive(prev["name"], prev["model"], prev["effort"], sid)
+        resume = "cd %s && %s" % (shlex.quote(prev["cwd"]), " ".join(shlex.quote(x) for x in rargv))
+        err(handover.fill(op.get("handover_failed_msg") or
+                          "{prev} did not hand over ({res}; limit {max} min). Its last step ({time}): {what}. "
+                          "Headless output: {out}. Next: open it by hand ({resume}), finish the hand-over there, "
+                          "then run `shepherd op` again.",
+                          {"prev": prev["name"], "res": res, "max": timeout // 60, "time": t, "what": what,
+                           "out": out, "resume": resume}),
             "nothing started; see its log %s" % prev["log_path"])
         return 1
     cfg2 = config.load(cfg.get("_path"))
@@ -1920,6 +2003,9 @@ def cmd_inbox(cfg, a):
     if a.action == "unread":
         txt = dispatch.format_unread(cfg)
         print(txt or (cfg["inbox"].get("unread_footer") or "unread {n}").format(n=0).split(";")[0])
+        late = dispatch.reply_after_log_banner(cfg)
+        if late:
+            print(late)
         return 0
     if a.action == "ack":
         if not a.ids and not a.all_before:
@@ -1972,6 +2058,12 @@ def cmd_inbox(cfg, a):
                 print(cfg["inbox"].get("waker_gone_line") or
                       "replaced by a newer inbox --wake; nothing to do, do not re-arm", flush=True)
             else:
+                try:
+                    late = dispatch.reply_after_log_banner(cfg)
+                except Exception:          # a hint never keeps the waker from saying how to re-arm
+                    late = ""
+                if late:
+                    print(late, flush=True)
                 print(cfg["inbox"].get("rearm_line") or "re-arm: shepherd inbox --wake (run_in_background)",
                       flush=True)
             os.close(lock_fd)
@@ -2280,6 +2372,8 @@ def parser():
     s.add_argument("name")
     s.add_argument("--keep-window", action="store_true")
     s.add_argument("--note")
+    s.add_argument("--force", action="store_true",
+                   help="close even when it replied after its log was last written (inbox.reply_after_log_minutes)")
     s.set_defaults(fn=cmd_close)
 
     s = sub.add_parser("eod", help="end-of-day list; --handover walks the operator's hand-over checklist")
@@ -2550,6 +2644,10 @@ def _run(a):
         for banner in (dispatch.alert_banner(cfg), dispatch.unread_banner(cfg)):
             if banner:
                 print(banner, flush=True)
+        if a.cmd != "status":           # status says it per row
+            late = dispatch.reply_after_log_banner(cfg)
+            if late:
+                print(late, flush=True)
     if a.cmd in ("ls", "status", "eod", "up", "op") and cfg["inbox"]["warn_dead"] \
             and cfg.get("_path") and not firstrun.setup_stage(cfg) \
             and not getattr(a, "tsv", False) and not getattr(a, "md", False):

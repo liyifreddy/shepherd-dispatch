@@ -53,6 +53,17 @@ DEFAULTS = {
         "handover_words": ["handed over"],
         "handover_glob": "*.md",
         "handover_timeout": 1200,
+        # While op waits for that hand-over it prints one progress line every handover_progress_seconds:
+        # whom it waits for, how long, and the last step in the predecessor's transcript (fields {prev}
+        # {min} {max} {ago} {time} {what}). handover_failed_msg: what it prints when the wait ends without
+        # a hand-over ({prev} {res} {max} {time} {what} {out} {resume}).
+        "handover_progress_seconds": 60,
+        "handover_progress_msg": "  waiting for {prev} to hand over · {min} of {max} min · its last step "
+                                 "({time}, {ago} ago): {what}",
+        "handover_failed_msg": "{prev} did not hand over ({res}; limit {max} min). Its last step ({time}): {what}. "
+                               "Headless output: {out}. Next: open it by hand ({resume}), let it finish the "
+                               "hand-over there (the checklist, then `shepherd eod --handover`), then run "
+                               "`shepherd op` again; or raise operator.handover_timeout if it was only slow.",
         "handover_request": "You are being asked to hand over now ({prev}). Work through the hand-over "
                             "checklist {checklist} from the top, run `shepherd eod --handover` until it passes, "
                             "and end your log {log} with the hand-over status line. Then stop.",
@@ -102,7 +113,12 @@ DEFAULTS = {
         # Not added when the prompt already holds it, or holds one of footer_skip_if.
         # {name} and {log} are filled in. A prompt may also hold {name}, filled in at start.
         "footer": "",
-        "footer_text": "",
+        "footer_text": "Keep your log {log} current while you work: whenever you report key information, a stage "
+                       "result, a decision or a change of plan to anyone (the user typing in your window, or a "
+                       "message the operator pasted in), write it into your log at the same time. Quick answers "
+                       "and small talk need not go in; no running diary. When there is a new decision or a "
+                       "change of plan, also append a fresh status line (`shepherd stamp <word> · <note> --log "
+                       "{log}`): that wakes the operator, who passes it on.",
         "footer_skip_if": [],
     },
     "status": {
@@ -186,6 +202,18 @@ DEFAULTS = {
                "cannot_banner": "CANNOT RESUME {n} registered session(s):",
                "cannot_ls_banner": "{n} registered session(s) cannot be resumed after a reboot ({names}): "
                                    "shepherd backfill -n",
+               # summary_box: Claude Code asks, when a large session is resumed, whether to resume from a
+               # summary (its default, which compacts the session) or the full session as-is. resume / up
+               # recognise the box (detect_re on screen, options matching option_re) and pick `choose`:
+               # "full" (full_re), "summary" (summary_re) or "ask" (leave the box for a human). Until the
+               # box is answered the session is not reported resumed and nothing is sent to it.
+               "summary_box": {"detect_re": r"(?i)\bresume from summary\b",
+                               "option_re": r"^\s*(?P<cursor>[❯>›])?\s*(?P<num>\d+)\.\s+(?P<text>\S.*?)\s*$",
+                               "full_re": r"(?i)resume full session", "summary_re": r"(?i)resume from summary",
+                               "choose": "full",
+                               "stopped_msg": "stopped at the 'resume from summary' choice box ({why}); answer it "
+                                              "in the window (tmux attach, or: tmux send-keys -t {window} Down "
+                                              "Enter for the full session), then shepherd send"},
                "nudge": "You were restarted. Read the last section of your log {log} and the current state, "
                         "then continue where you stopped. If nothing is left, append one status line and stop."},
     "headless": {"timeout": 1800, "max_fix": 1, "limit": 2,
@@ -237,6 +265,17 @@ DEFAULTS = {
         "interval": 60,
         # Case-insensitive substrings; a log line containing one goes to the inbox.
         # Status lines (status.line_re) always do.
+        # A session that replied (to a message typed or pasted in) more than reply_after_log_minutes
+        # after its log last changed: ls / status / up / op / inbox unread print reply_after_log_banner,
+        # and close refuses without --force. Read from the tool's own transcript (claude .jsonl,
+        # opencode.db, codex rollout); what cannot be read is "unknown", never guessed. 0 = off.
+        "reply_after_log_minutes": 5,
+        "reply_after_log_banner": "REPLIED AFTER ITS LOG: {items} (a hint: ask it to put what it said into its "
+                                  "log before you forward it, commit, hand over or close it)",
+        "reply_after_log_item": "{name} replied {reply}, log last written {log}",
+        "reply_unknown_item": "{name}: reply time unknown ({why})",
+        "close_refused_msg": "{item}: what it said after that may be missing from its log; ask it to add it, "
+                             "then close (or close --force)",
         "keywords": ["please decide", "please review", "please forward", "need a decision", "stuck", "blocked"],
         "max_line": 360,
         # Lines in these states (or with a keyword) are marked with attention_mark in the inbox

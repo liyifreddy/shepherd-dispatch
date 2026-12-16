@@ -11,6 +11,8 @@ shepherd close A-1118-ab001-parser-cc            # 标为关闭，关窗
 shepherd close A-1118-ab001-parser-cc --keep-window --note "留着答疑"
 ```
 
+`close` 先比一下：会话记录里它最后一次回复（回用户打的或总务贴的话）的时间，和它日志最后一次改动的时间。回复晚了超过 `inbox.reply_after_log_minutes`（5 分钟）就不关、说清楚：那之后说的可能没进日志，而指挥和别的聊天只读日志。先让它补，再关；`--force` 照关。`ls`、`up`、`op`、`inbox unread` 对每个会话都打同一条提示（「日志之后又回复过：…」；`status` 写在那一行后面），转给指挥、提交、换班之前也能看到。读 Claude Code 的会话记录、opencode 的库、codex 的 rollout 文件；读不到的标「回复时间未知」，不瞎报。设 `0` 关掉。
+
 ## 日志的收尾段
 
 每份日志最后一段写下一个会话从哪接：做到哪、交付物在哪（完整路径）、下一步、先读什么。整段覆盖，只写现状。下一个会话可能换了模型、换了工具，它只读这一段。
@@ -50,7 +52,7 @@ shepherd resume --all-live -n           # 只打命令，不起
 - 用**登记表里的原生 id**（`claude --resume <id>`、`opencode --session <id>`）；`start` 时没核到 id 的，按 `start` 的办法再在会话文件里找一次；还找不到就列为没续起，从不猜 id。名字按整词比对（`w1` 不会认成 `w10`）；`--dry-run` 不写登记表。id 对应的会话文件已经不在的，跳过并列出来。
 - 在会话**自己的工作目录**开新窗口。Claude Code 的会话按目录存，从别的目录续找不到。
 - 去掉 `env_unset` 里的变量，默认 `CLAUDECODE`、`CLAUDE_CODE_*`、`VSCODE_*`。前两个让 agent 以为自己跑在另一个 agent 里面；`VSCODE_*` 是从编辑器终端里跑 shepherd 时带进来的：agent 会去连那个编辑器的 IPC 套接字和 git 密码助手，重启后它们已经不在了，而 tmux 服务会把这些变量带给之后开的每个窗口。所以 tmux 服务本身也不带它们起。
-- 一条命令续多个：`shepherd resume A B C …` 或 `--from-file 名单.txt`（一行一个名）。先对整批跑一次 `resume.gate_cmd`（内存门，例如 `dingo-pack run --heavy --mem {mem} -- true`，`{mem}` = 个数 × `resume.mem_per_session`），门说不行就一个不续（退 5）。然后按 `resume.parallel`（默认 4，`--parallel`）一波一波开，同一波里彼此隔 `resume.gap_seconds`（默认 3 秒，`--gap`）；每波都核到（窗口在 `resume.verify_seconds` 内出现工具的输入框）再开下一波，窗口一开就退出的算没续上。`--send 文件` 给每个开了的窗口贴同一句，和 `shepherd send` 同一套投递（输入框没按时认出来也照贴：有的工具续起后输入框晚出现；send 照样不碰有人打了字的框、照样对转录核），每个结果都打出来。最后打一张表：名 · 续上 / 没续上 · 窗口 · 原因。`--max N` 仍可限一次的个数（`resume.max_batch`，0 = 不限）。
+- 一条命令续多个：`shepherd resume A B C …` 或 `--from-file 名单.txt`（一行一个名）。先对整批跑一次 `resume.gate_cmd`（内存门，例如 `dingo-pack run --heavy --mem {mem} -- true`，`{mem}` = 个数 × `resume.mem_per_session`），门说不行就一个不续（退 5）。然后按 `resume.parallel`（默认 4，`--parallel`）一波一波开，同一波里彼此隔 `resume.gap_seconds`（默认 3 秒，`--gap`）；每波都核到（窗口在 `resume.verify_seconds` 内出现工具的输入框）再开下一波，窗口一开就退出的算没续上。大的 Claude Code 会话续起时先弹选项框（「Resume from summary (instant, recommended)」/「Resume full session as-is」），它那行带 ❯ 的选项长得像有字的输入框，以前会被当成就绪、接着 send 被拒。现在认得出这个框（`resume.summary_box`），按 `choose` 替它选（默认 `full` 原样续起；`summary` 摘要续起；`ask` 留给人），选完才报「resumed … picked …」。没选或按键不起作用的，报「没续上：停在 Resume from summary 选项框」和下一步，`--send` 也不往里贴。`--send 文件` 给每个开了的窗口贴同一句，和 `shepherd send` 同一套投递（输入框没按时认出来也照贴：有的工具续起后输入框晚出现；send 照样不碰有人打了字的框、照样对转录核），每个结果都打出来。最后打一张表：名 · 续上 / 没续上 · 窗口 · 原因。`--max N` 仍可限一次的个数（`resume.max_batch`，0 = 不限）。
 - 开窗前把它的日志记成已读到当前末尾（连状态行的指纹）：续起前写的状态行（旧的「已交」）不再进收件箱，只有续起后新写的才进。
 - 窗口还开着的跳过（`--force` 另开一个）。
 

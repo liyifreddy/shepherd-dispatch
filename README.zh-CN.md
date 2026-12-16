@@ -135,20 +135,20 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 
 | | |
 |---|---|
-| `op` / `up` / `attach` | 在当前终端起总务（不进 tmux）/ 建今天的 tmux 会话、先读各日志最后一条状态行再续起没完的会话（`operator.in_tmux` 为真时总务才起在第 0 窗口；`operator.remote_control` 为真时新起和续起都带 claude 的 Remote Control）/ 打开它。重装后任何命令会把还跑旧代码的后台收件箱换成新的 |
+| `op` / `up` / `attach` | 在当前终端起总务（不进 tmux）/ 建今天的 tmux 会话、先读各日志最后一条状态行再续起没完的会话（`operator.in_tmux` 为真时总务才起在第 0 窗口；`operator.remote_control` 为真时新起和续起都带 claude 的 Remote Control；`op` 等上一任交接时每分钟打一行：在等谁、等了多久、它最后一步在做什么）/ 打开它。重装后任何命令会把还跑旧代码的后台收件箱换成新的 |
 | `doctor` | 查 tmux、agent CLI、配置、状态目录、总务技能 |
 | `init` | 第一次配置：`--defaults [--lang]` 不问、一步写最小配置；不带就由总务带你配（没配置时 `op` 也走这条） |
 | `name` | 按 `naming.make` 排出下一个会话名（每条线字母接着走；`--reserve` 占住） |
-| `start` | 在 tmux 窗口起会话；先核名字、prompt、日志路径，再找原生 id 和实际回话的模型；`--name auto` 由工具排名字，起跑话里的 `{name}` 和 `prompt.footer` 自动填上 |
+| `start` | 在 tmux 窗口起会话；先核名字、prompt、日志路径，再找原生 id 和实际回话的模型；`--name auto` 由工具排名字，起跑话里的 `{name}` 和 `prompt.footer` 自动填上；默认的 `prompt.footer_text` 要会话把报出去的关键内容边做边写进日志 |
 | `run` | 无头版；日志没有状态行就再问一次 |
 | `send` | 把话贴进会话窗口，并在它的会话记录里核到；超过 `send.max_bytes` 存成文件、只贴「请读 <文件>」；`-n` 只打印全文、目标窗口和用来核的号，不贴不按 |
 | `stamp` / `notify` | 打一行带真实时刻的状态行（`status.stamp`）/ 会话直接告诉总务：收件箱里一行标记行 |
 | `usage` | 各在跑会话的上下文用量（读会话记录）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
 | `inbox` | 扫登记表里在跑会话的日志，新状态行和请求进一个收件箱文件。没在跑时下一条 shepherd 命令在后台起一个；`--wake` 这时只等标记行 |
 | `status` / `check` | 状态行读进登记表 / 核一份日志 |
-| `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`） |
-| `close` / `eod` | 关会话和窗口 / 收工清单 |
-| `resume` | 按原生 id 在原目录续起会话，分批、去掉编辑器带进来的环境变量 |
+| `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志 |
+| `close` / `eod` | 关会话和窗口（它在日志最后一次改动之后又回复过时不关，`--force` 才关）/ 收工清单 |
+| `resume` | 按原生 id 在原目录续起会话，分批、去掉编辑器带进来的环境变量；Claude Code 弹「Resume from summary」选项框时先替它选（`resume.summary_box.choose`，默认原样续起），选完才算续上 |
 
 ## 传话：`send`、`inbox`、`relay`
 

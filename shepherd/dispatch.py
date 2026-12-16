@@ -217,6 +217,10 @@ def mark_reopened(cfg, name, sender):
     return False
 
 
+CHOICE_BOX = ("the window shows the 'resume from summary' choice box, not its input box: answer it first "
+              "(shepherd resume picks resume.summary_box.choose; by hand: Down, Enter for the full session)")
+
+
 def input_box(cfg, window):
     """Text in the input box of `window` that a human typed, or "" / None (no box seen).
     Captured with colours (-e) so dim suggestion text is not counted as typed."""
@@ -233,6 +237,58 @@ def input_box(cfg, window):
         return box[-1].group("input").strip()
     return _bar_box(sc, lines, [_OTHER_ESC.sub("", _SGR.sub("", l))
                                 for l in cap.stdout.splitlines()])
+
+
+def resume_choice(cfg, window=None, screen=None):
+    """Claude Code's "resume from summary" choice box, when it is what the window shows now.
+    -> None, or {"options": [(number, text)], "cursor": index of the marked option (0 if none)}.
+    A box with an input box drawn below it has been answered (the screen moved on)."""
+    sb = cfg["resume"].get("summary_box") or {}
+    if not sb.get("detect_re") or not sb.get("option_re"):
+        return None
+    if screen is None:
+        cap = _tmux(cfg, "capture-pane", "-p", "-t", window)
+        if cap.returncode != 0:
+            return None
+        screen = cap.stdout
+    lines = [_OTHER_ESC.sub("", _SGR.sub("", l)) for l in screen.splitlines()]
+    hit = [i for i, l in enumerate(lines) if re.search(sb["detect_re"], l)]
+    if not hit:
+        return None
+    opts, cursor = [], 0
+    for i, l in enumerate(lines):
+        m = re.match(sb["option_re"], l)
+        if m and abs(i - hit[-1]) <= 12:
+            if m.group("cursor"):
+                cursor = len(opts)
+            opts.append((i, int(m.group("num")), m.group("text")))
+    if not opts:
+        return None
+    inp = cfg["send"].get("input_re")
+    for l in lines[opts[-1][0] + 1:]:
+        if inp and l.strip() and re.match(inp, l) and not re.match(sb["option_re"], l):
+            return None
+    return {"options": [(n, t) for _, n, t in opts], "cursor": cursor}
+
+
+def answer_resume_choice(cfg, window, box):
+    """Pick resume.summary_box.choose in the box: arrow keys to it, then Enter.
+    -> (picked option text, "") or (None, why not)."""
+    sb = cfg["resume"]["summary_box"]
+    choose = (sb.get("choose") or "full").lower()
+    if choose not in ("full", "summary"):
+        return None, "summary_box.choose is %r: left for a human" % choose
+    want = sb.get("full_re") if choose == "full" else sb.get("summary_re")
+    idx = next((k for k, (_, t) in enumerate(box["options"]) if want and re.search(want, t)), None)
+    if idx is None:
+        return None, "no option matches summary_box.%s_re" % choose
+    step = idx - box["cursor"]
+    for _ in range(abs(step)):
+        if _tmux(cfg, "send-keys", "-t", window, "Down" if step > 0 else "Up").returncode != 0:
+            return None, "tmux send-keys failed"
+    if _tmux(cfg, "send-keys", "-t", window, "Enter").returncode != 0:
+        return None, "tmux send-keys failed"
+    return box["options"][idx][1], ""
 
 
 def _bar_box(sc, lines, plain=None):
@@ -365,7 +421,9 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
     text = head + "\n" + body.strip("\n")
     n = len(text.encode("utf-8"))
     out.update(id=mid, text=text, bytes=n)
-    if out["input"] and _left_in_box(cfg, to, body, out["input"]) is None:
+    if out["input"] and resume_choice(cfg, r["window"]):
+        out["refused"] = CHOICE_BOX
+    elif out["input"] and _left_in_box(cfg, to, body, out["input"]) is None:
         out["refused"] = "input box not empty"
     elif n < sc["min_bytes"] or n > sc["max_bytes"] or not body.strip():
         out["refused"] = "size %d bytes outside %d-%d" % (n, sc["min_bytes"], sc["max_bytes"])
@@ -401,6 +459,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return done(False, "refused", note=_no_window(r))
     box = input_box(cfg, r["window"])
     left = None
+    if box and resume_choice(cfg, r["window"]):
+        return done(False, "refused", note=CHOICE_BOX)
     if box:
         # this very message, left in the box by an earlier send whose Enter got lost: press Enter
         # and verify it, instead of refusing; anything else in the box is someone's typing
@@ -1838,3 +1898,91 @@ def waker_alive(cfg):
     if time.time() - w.get("time", 0) > grace:
         return "inbox --wake (pid %s) silent since %s" % (w.get("pid"), when)
     return ""
+
+
+# ---------------------------------------------------------------- replied after the log
+NOT_CHECKED = ("closed", "failed", "released", "reserved")
+
+
+def _hm(cfg, t):
+    """Epoch -> HH:MM in status.timezone (else the machine's); MM-DD HH:MM when not today."""
+    d = datetime.datetime.fromtimestamp(t).astimezone()
+    today = _now()
+    tz = cfg["status"].get("timezone")
+    if tz:
+        try:
+            from zoneinfo import ZoneInfo
+            d, today = d.astimezone(ZoneInfo(tz)), today.astimezone(ZoneInfo(tz))
+        except Exception:
+            pass
+    return d.strftime("%H:%M" if d.date() == today.date() else "%m-%d %H:%M")
+
+
+def reply_after_log(cfg, r):
+    """Did the session answer someone later than it last wrote its log? Only a hint for the operator.
+    -> None (check off, inbox.reply_after_log_minutes 0) or a dict:
+       {"state": "late" | "ok" | "unknown", "reply": epoch or None, "log": epoch or None, "why": text}
+    "late": its last reply (to a message typed in, by a person or pasted by the operator) came more than
+    reply_after_log_minutes after the log's last change. "unknown": the transcript (or the log) cannot
+    be read; never guessed."""
+    mins = float(cfg["inbox"].get("reply_after_log_minutes", 5) or 0)
+    if mins <= 0:
+        return None
+    out = {"state": "unknown", "reply": None, "log": None, "why": ""}
+    if not r.get("native_id"):
+        return dict(out, why="no native id")
+    try:
+        out["log"] = os.path.getmtime(os.path.expanduser(r.get("log_path") or ""))
+    except OSError:
+        return dict(out, why="log not readable")
+    try:
+        turn = adapters.get(cfg, r["tool"]).last_turn(r.get("cwd") or os.getcwd(), r["native_id"])
+    except (SystemExit, Exception) as e:          # a reader must never break ls / close
+        return dict(out, why="%s transcript: %s" % (r["tool"], e))
+    if turn is None:
+        return dict(out, why="%s transcript not readable" % r["tool"])
+    out["reply"] = turn.get("reply")
+    late = out["reply"] is not None and out["reply"] > out["log"] + mins * 60
+    return dict(out, state="late" if late else "ok")
+
+
+def reply_after_log_text(cfg, r, res):
+    """One short phrase for a row: "" when nothing to say."""
+    ic = cfg["inbox"]
+    if not res or res["state"] == "ok":
+        return ""
+    if res["state"] == "late":
+        return handover_fill(ic.get("reply_after_log_item") or "{name} replied {reply}, log last written {log}",
+                             {"name": r["name"], "reply": _hm(cfg, res["reply"]), "log": _hm(cfg, res["log"])})
+    return handover_fill(ic.get("reply_unknown_item") or "{name}: reply time unknown ({why})",
+                         {"name": r["name"], "why": res["why"]})
+
+
+def handover_fill(text, f):
+    from . import handover
+    return handover.fill(text, f)
+
+
+def reply_after_log_rows(cfg, rows=None):
+    """[(row, result)] for the sessions worth checking: not closed, not the operator, with a log."""
+    rows = registry.load(cfg) if rows is None else rows
+    role = cfg["operator"]["role"]
+    out = []
+    for r in rows:
+        if r["state"] in NOT_CHECKED or r.get("role") == role or not r.get("log_path"):
+            continue
+        res = reply_after_log(cfg, r)
+        if res is not None:
+            out.append((r, res))
+    return out
+
+
+def reply_after_log_banner(cfg, rows=None):
+    """The line ls / status / up / op / inbox unread print while a session replied after its log; "" if none."""
+    late = [(r, res) for r, res in reply_after_log_rows(cfg, rows) if res["state"] == "late"]
+    if not late:
+        return ""
+    return handover_fill(cfg["inbox"].get("reply_after_log_banner") or
+                         "REPLIED AFTER ITS LOG: {items} (a hint: ask it to put what it said into its log "
+                         "before you forward it, commit, hand over or close it)",
+                         {"items": "; ".join(reply_after_log_text(cfg, r, res) for r, res in late)})

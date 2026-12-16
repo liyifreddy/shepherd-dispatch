@@ -101,8 +101,9 @@ def archive_draft(rows, live, days=2):
     return out
 
 
-def run_headless_until(cmd, cwd, out_path, done, timeout, poll, say):
-    """Run cmd until done() is true, it exits, or timeout. -> 'done' | 'exited rc' | 'timeout'."""
+def run_headless_until(cmd, cwd, out_path, done, timeout, poll, say, progress=None, every=60):
+    """Run cmd until done() is true, it exits, or timeout. -> 'done' | 'exited rc' | 'timeout'.
+    Every `every` seconds says progress(seconds so far) (default: minutes waited)."""
     with open(out_path, "w") as fo, open(os.devnull) as fi:
         p = subprocess.Popen(cmd, cwd=cwd, stdin=fi, stdout=fo, stderr=subprocess.STDOUT, start_new_session=True)
     t0 = time.time()
@@ -125,7 +126,14 @@ def run_headless_until(cmd, cwd, out_path, done, timeout, poll, say):
             except ProcessLookupError:
                 pass
             return "timeout"
-        if secs // 60 != last:
-            last = secs // 60
-            say("  ... %d min, waiting for the hand-over status line" % last)
+        step = max(1, int(every or 60))
+        if secs // step != last:
+            last = secs // step
+            if progress is None:
+                say("  ... %d min, waiting for the hand-over status line" % (secs // 60))
+            elif secs:
+                try:
+                    say(progress(secs))
+                except Exception as e:      # a progress line must never stop the wait
+                    say("  ... %d min, waiting (%s)" % (secs // 60, e))
         time.sleep(poll)

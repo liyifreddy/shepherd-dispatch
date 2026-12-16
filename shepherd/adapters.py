@@ -5,6 +5,7 @@ and the model that actually answered.
 Claude Code and OpenCode are implemented; Codex is headless-only. Other tools plug in
 through config: "adapters": {"mytool": {"class": "my_pkg.my_mod:MyAdapter", ...}}.
 """
+import datetime
 import glob
 import importlib
 import json
@@ -67,6 +68,13 @@ class Adapter:
         hit = self.find_session(cwd, first_line, since)
         return [hit] if hit else []
 
+    def last_turn(self, cwd, native_id):
+        """What the stored session says about its latest turns, or None when it cannot be read:
+        {"human": epoch of the last message typed in (by a person, or pasted by the operator) or None,
+         "reply": epoch of the last answer given after it or None,
+         "last": epoch of the newest entry or None, "what": that entry in a few words}."""
+        return None
+
     def where_to_look(self, cwd, first_line):
         """One line: where a human finds this tool's session id by hand."""
         return "%s session files, first message starting %r" % (self.name, first_line)
@@ -99,6 +107,48 @@ def _text_of(content):
     if isinstance(content, list):
         return "".join(c.get("text", "") for c in content if isinstance(c, dict))
     return ""
+
+
+def _epoch(v):
+    """ISO time ("2026-12-16T08:30:57.432Z") or epoch seconds / milliseconds -> epoch seconds, or None."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return v / 1000.0 if v > 1e11 else float(v)
+    try:
+        s = str(v).strip()
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        s = re.sub(r"(\.\d{6})\d+", r"\1", s)
+        return datetime.datetime.fromisoformat(s).timestamp()
+    except ValueError:
+        return None
+
+
+def _short(s, n=100):
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def tail_lines(path, max_bytes):
+    """The last max_bytes of a text file as lines (the first, cut one dropped); [] when unreadable."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - max_bytes))
+            data = fh.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", "replace").splitlines()
+    return lines[1:] if size > max_bytes and lines else lines
+
+
+# user entries Claude Code writes itself (background-task notices, slash-command echoes): not typed in
+_NOT_TYPED = ("<task-notification", "<local-command", "<command-name", "<command-message", "<bash-")
+
+# how much of a transcript's end last_turn reads (a long session's file is tens of MB)
+TAIL_BYTES = int(os.environ.get("SHEPHERD_TAIL_BYTES") or 4 * 1024 * 1024)
 
 
 class Claude(Adapter):
@@ -237,6 +287,57 @@ class Claude(Adapter):
                 out.append(one)
         out.sort(key=lambda o: o["created"], reverse=True)
         return out
+
+    def last_turn(self, cwd, native_id):
+        """Read from the end of the session's .jsonl. A human message is a user entry with typed text (not a
+        tool result, not a meta / compact-summary entry); a reply is an assistant entry with text."""
+        if not native_id:
+            return None
+        f = os.path.join(self.projects_dir(cwd), native_id + ".jsonl")
+        if not os.path.isfile(f):
+            return None
+        human = reply = last = None
+        what = ""
+        for line in tail_lines(f, TAIL_BYTES):
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("isSidechain") or o.get("type") not in ("user", "assistant"):
+                continue
+            t = _epoch(o.get("timestamp"))
+            if t is None:
+                continue
+            msg = o.get("message") if isinstance(o.get("message"), dict) else {}
+            content = msg.get("content")
+            if o["type"] == "user":
+                if o.get("isMeta") or o.get("isCompactSummary"):
+                    continue
+                if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result"
+                                                     for c in content):
+                    last, what = t, "tool result"
+                    continue
+                text = _text_of(content)
+                if not text.strip() or text.lstrip().startswith(_NOT_TYPED):
+                    continue
+                human, reply, last, what = t, None, t, "message in: " + _short(text, 80)
+                continue
+            texts, tools = [], []
+            for c in content if isinstance(content, list) else []:
+                if isinstance(c, dict) and c.get("type") == "text" and c.get("text", "").strip():
+                    texts.append(c["text"])
+                elif isinstance(c, dict) and c.get("type") == "tool_use":
+                    inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+                    arg = inp.get("command") or inp.get("description") or inp.get("file_path") or inp.get("code") or ""
+                    tools.append("%s %s" % (c.get("name") or "tool", _short(arg, 80)))
+            if isinstance(content, str) and content.strip():
+                texts.append(content)
+            if texts:
+                reply = t if human is not None else reply
+            if texts or tools:
+                last = t
+                what = ("tool " + tools[-1]) if tools else ("text: " + _short(texts[-1], 80))
+        return {"human": human, "reply": reply, "last": last, "what": what}
 
     def transcript_has(self, cwd, native_id, needle):
         if not native_id:
@@ -461,6 +562,47 @@ class OpenCode(Adapter):
         except sqlite3.Error:
             return None
 
+    def last_turn(self, cwd, native_id):
+        """From the database: v2 session_message (type user / assistant), else v1 message (data "role").
+        A user message is a human one; a reply is an assistant message after it (time_updated: when it ended)."""
+        if not native_id or not os.path.isfile(self.db_path()):
+            return None
+        try:
+            c = self._connect()
+            try:
+                tabs = self._tables(c)
+                rows = []
+                if "session_message" in tabs:
+                    rows = [(typ, tc, tu, self._v2_text(d)) for typ, tc, tu, d in c.execute(
+                        "select type, time_created, time_updated, data from session_message where session_id = ? "
+                        "and type in ('user', 'assistant') order by time_created, seq", (native_id,))]
+                if not rows and "message" in tabs:
+                    for tc, tu, d in c.execute("select time_created, time_updated, data from message "
+                                               "where session_id = ? order by time_created", (native_id,)):
+                        try:
+                            role = (json.loads(d) or {}).get("role")
+                        except (ValueError, AttributeError):
+                            role = None
+                        if role in ("user", "assistant"):
+                            rows.append((role, tc, tu, ""))
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return None
+        if not rows:
+            return None
+        human = reply = last = None
+        what = ""
+        for typ, tc, tu, text in rows:
+            t0, t1 = _epoch(tc), _epoch(tu) or _epoch(tc)
+            if typ == "user":
+                human, reply, last, what = t0, None, t0, "message in: " + _short(text, 80)
+            else:
+                if human is not None:
+                    reply = t1
+                last, what = t1, ("text: " + _short(text, 80)) if text.strip() else "assistant step"
+        return {"human": human, "reply": reply, "last": last, "what": what}
+
     def transcript_has(self, cwd, native_id, needle):
         return self._texts(native_id, needle, ("session_message", "part"))
 
@@ -506,6 +648,40 @@ class Codex(Adapter):
             if e.get("type") in ("error", "turn.failed"):
                 err = True
         return sid, ("tokens in %d (cached %d) out %d" % (tin, tcache, tout) if tin or tout else ""), err
+
+    def sessions_dir(self):
+        return os.path.join(os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex"), "sessions")
+
+    def last_turn(self, cwd, native_id):
+        """From codex's rollout file (sessions/YYYY/MM/DD/rollout-...-<id>.jsonl): response_item messages
+        with role user / assistant. Codex adds its own user-role context blocks (they start with "<"):
+        those are not counted as typed in."""
+        if not native_id:
+            return None
+        hits = glob.glob(os.path.join(self.sessions_dir(), "**", "rollout-*%s*.jsonl" % native_id), recursive=True)
+        if not hits:
+            return None
+        human = reply = last = None
+        what = ""
+        for line in tail_lines(max(hits, key=os.path.getmtime), TAIL_BYTES):
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            p = o.get("payload") if isinstance(o, dict) and isinstance(o.get("payload"), dict) else {}
+            if o.get("type") != "response_item" or p.get("type") != "message":
+                continue
+            t = _epoch(o.get("timestamp"))
+            text = "".join(c.get("text", "") for c in p.get("content") or [] if isinstance(c, dict))
+            if t is None:
+                continue
+            if p.get("role") == "user" and text.strip() and not text.lstrip().startswith("<"):
+                human, reply, last, what = t, None, t, "message in: " + _short(text, 80)
+            elif p.get("role") == "assistant":
+                if human is not None:
+                    reply = t
+                last, what = t, "text: " + _short(text, 80)
+        return {"human": human, "reply": reply, "last": last, "what": what}
 
 
 BUILTIN = {"claude": Claude, "opencode": OpenCode, "codex": Codex}

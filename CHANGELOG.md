@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `resume` / `up` recognise Claude Code's "Resume from summary" choice box, shown when a large session
+  is resumed. Its marked line (`❯ 1. Resume from summary …`) read as a filled input box, so the session
+  was reported ready and the next `send` (also `resume --send`) was refused "input box not empty". The
+  box is now answered with `resume.summary_box.choose` (default `full`: the full session as-is;
+  `summary`; `ask` leaves it for a human) before the session counts as resumed; a box left open or not
+  taking keys is reported "not resumed: stopped at the 'resume from summary' choice box" with what to do,
+  and `--send` sends nothing to it. `send` into a window showing the box says so instead of "input box
+  not empty".
+- `op`, while it waits for a predecessor that did not hand over, prints a line every
+  `operator.handover_progress_seconds` (60): whom it waits for, for how long, and the last step in that
+  operator's transcript (e.g. a command that stays in the foreground). When `operator.handover_timeout`
+  runs out it says where it stopped and what to do next (the command to open it by hand).
+
+### Added
+- "Replied after its log": for each live session, the time of its last reply (to a message typed or
+  pasted in) in its own transcript (Claude Code `.jsonl`, opencode database, codex rollout file) is
+  compared with its log's last change. More than `inbox.reply_after_log_minutes` (5; 0 = off) later:
+  `ls` / `up` / `op` / `inbox unread` / the waking `inbox --wake` print "REPLIED AFTER ITS LOG: …",
+  `status` puts it on the row, and `close` does not close without `--force`. Unreadable transcripts are
+  shown as "reply time unknown". Adapters have a new `last_turn()`.
+- A default `prompt.footer_text`: sessions write what they report (key information, stage results,
+  decisions, changes of plan, to the user or to a pasted message) into their log as they go, and stamp
+  a new status line on a new decision. Language packs zh / de carry their own.
+- The operator skill: check the "replied after its log" hint before forwarding, committing, handing
+  over and closing; a hand-over run headless by `op` never starts a command that stays in the foreground.
+
 ## 0.1.3 (2026-12-14)
 
 ### Fixed

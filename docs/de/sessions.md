@@ -96,7 +96,10 @@ konfiguriert, nehmen sie das aktuelle und sagen es. `resume` öffnet jede Sitzun
   der tatsächlich gesendete Prompt liegt in `<state_dir>/prompts/`. Nach erfolgreichem Start steht
   `start.started_msg` („started <Name> (card <Karte>)“) da.
 - `prompt.footer` (Datei) und `prompt.footer_text` werden an jeden Prompt angehängt, außer er enthält
-  sie schon oder einen Eintrag aus `prompt.footer_skip_if`.
+  sie schon oder einen Eintrag aus `prompt.footer_skip_if`. Der Standard-`footer_text` bittet die Session,
+  ihr Log aktuell zu halten: Was sie jemandem berichtet (dem Benutzer im Fenster oder auf eine vom Operator
+  eingefügte Nachricht), kommt gleichzeitig ins Log; eine neue Entscheidung oder Planänderung bekommt
+  eine frische Statuszeile. Ein eigener `footer_text` ersetzt ihn; diese Regel dort behalten.
 - `start` und `resume` setzen `SHEPHERD_NAME` für die Sitzung (für `stamp` und `notify`).
 
 ## Wie viele gleichzeitig

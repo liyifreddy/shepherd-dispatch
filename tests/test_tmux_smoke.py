@@ -57,6 +57,24 @@ class TestRealTmux(Base):
         rows = registry.load(config.load())
         self.assertEqual(len([r for r in rows if r["name"] == name and r["state"] not in ("closed", "failed")]), 1)
 
+    def test_resume_answers_the_summary_box_then_send(self):
+        p, log = self.prompt("w-b")
+        self.assertEqual(self.sh("start", "--role", "worker", "--name", "w-b", "--prompt", p, "--cwd", self.work), 0, self.err)
+        subprocess.call([TMUX, "-L", self.sock, "kill-server"])      # a reboot
+        time.sleep(0.5)
+        pick = os.path.join(self.t, "pick.txt")
+        os.environ["REPL_RESUME_BOX"] = pick
+        try:
+            self.assertEqual(self.sh("resume", "w-b"), 0, self.err + self.out)
+        finally:
+            del os.environ["REPL_RESUME_BOX"]
+        self.assertIn("picked 'Resume full session as-is'", self.out)
+        with open(pick) as f:
+            self.assertEqual(f.read(), "2")
+        time.sleep(0.5)
+        self.assertEqual(self.sh("send", "w-b", "--text", "after the box"), 0, self.err + self.out)
+        self.assertIn("verified", self.out)
+
 
 if __name__ == "__main__":
     unittest.main()

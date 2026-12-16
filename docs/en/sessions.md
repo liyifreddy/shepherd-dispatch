@@ -136,7 +136,10 @@ line, one resume asking for it. `shepherd ls --md` prints the registry as a Mark
   start it prints `start.started_msg` ("started <name> (card <card>)"), a line to pass on.
 - `prompt.footer` (a file) and `prompt.footer_text` are appended to every prompt (`{name}`, `{log}`
   filled in) unless the prompt already holds them or one of `prompt.footer_skip_if`. Put the status-line
-  rule and how to call the operator there once, not in every prompt.
+  rule and how to call the operator there once, not in every prompt. The default `footer_text` asks the
+  session to keep its log current: what it reports to anyone (the user in its window, or a message the
+  operator pasted in) goes into the log at the same time, and a new decision or change of plan gets a
+  fresh status line. Your own `footer_text` replaces it; keep that rule in it.
 - `start` and `resume` give the session `SHEPHERD_NAME`, which `stamp` and `notify` use.
 
 ## How many at once

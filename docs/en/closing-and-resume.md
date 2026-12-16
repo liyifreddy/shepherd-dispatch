@@ -13,6 +13,15 @@ shepherd close A-1118-ab001-parser-cc            # mark closed, close its window
 shepherd close A-1118-ab001-parser-cc --keep-window --note "kept for questions"
 ```
 
+`close` first compares the session's last reply in its own transcript (to a message typed or pasted in)
+with the last change of its log. Replied more than `inbox.reply_after_log_minutes` (5) later: it does not
+close and says so; what the session said then may be missing from the log that leads and other chats
+read. Ask it to add that, then close; `--force` closes anyway. `ls`, `up`, `op` and `inbox unread` print
+the same hint for every session ("REPLIED AFTER ITS LOG: …"; `status` puts it on the row), so it can be
+caught before a result is forwarded, committed or handed over too. Claude Code transcripts, the opencode
+database and codex rollout files are read; what cannot be read is shown as "reply time unknown", never
+guessed. `0` switches it off.
+
 ## The end of a log
 
 The last section of every log says where the next session picks up: how far it got, where the
@@ -75,7 +84,13 @@ For each session:
   --mem {mem} -- true`; `{mem}` = n × `resume.mem_per_session`); if it says no, nothing is resumed (exit
   5). Then the sessions open in waves of `resume.parallel` (default 4, `--parallel`), `resume.gap_seconds`
   (default 3, `--gap`) apart; each wave is checked (its windows show the tool's input box within
-  `resume.verify_seconds`) before the next. A window that exits at once is "not resumed". `--send FILE`
+  `resume.verify_seconds`) before the next. A window that exits at once is "not resumed". A large
+  Claude Code session first shows a choice box ("Resume from summary (instant, recommended)" / "Resume
+  full session as-is"); its marked line looks like a filled input box, so it used to pass as ready and
+  the next `send` was refused. Now the box is recognised (`resume.summary_box`) and answered with
+  `choose` (default `full`; `summary`; `ask` leaves it), and only then is the session reported
+  "resumed … picked …". A box left open, or one that takes no keys, is "not resumed: stopped at the
+  'resume from summary' choice box" with what to do; `--send` sends nothing to it. `--send FILE`
   sends the same message to each opened window the same way `shepherd send` does (also when its input box
   was not recognised in time: some tools draw it late; send still refuses typed text and checks the
   transcript), and prints each result. At the end one table:
