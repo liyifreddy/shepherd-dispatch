@@ -158,17 +158,16 @@ class Batch(BaseResume):
     def test_opencode_box_reads_typed_text(self):
         with open(os.path.join(HERE, "fakes", "opencode_screen.txt"), encoding="utf-8") as fh:
             screen = fh.read()
-        sc = config.load()["send"]
-        cap = screen.splitlines()
-        plain = [dispatch._OTHER_ESC.sub("", dispatch._SGR.sub("", l)) for l in cap]
-        ghost = [dispatch.strip_ghost(l, sc["ghost_sgr"]) for l in cap]
-        self.assertEqual(dispatch._bar_box(sc, ghost, plain), "")          # placeholder only
-        typed = [l.replace("\x1b[38;2;128;128;128mAsk anything", "\x1b[38;2;238;238;238mhello there\x1b[38;2;128;128;128m")
-                 for l in cap]
-        g2 = [dispatch.strip_ghost(l, sc["ghost_sgr"]) for l in typed]
-        p2 = [dispatch._OTHER_ESC.sub("", dispatch._SGR.sub("", l)) for l in typed]
-        self.assertEqual(dispatch._bar_box(sc, g2, p2), "hello there")
-        self.assertIsNone(dispatch._bar_box(sc, ["some output", "loading"], ["some output", "loading"]))
+        cfg = config.load()
+        lines = screen.split("\n")
+        y = next(i for i, l in enumerate(lines) if "Ask anything" in l)
+        plain = dispatch._SGR.sub("", lines[y])
+        x = plain.index("Ask")                       # an empty box: the cursor where text would start
+        self.assertEqual(dispatch.input_box_detail(cfg, screen=screen, cursor=(x, y))["text"], "")
+        typed = screen.replace("\x1b[38;2;128;128;128mAsk anything", "\x1b[38;2;238;238;238mhello there\x1b[38;2;128;128;128m")
+        d = dispatch.input_box_detail(cfg, screen=typed, cursor=(x + 11, y))
+        self.assertEqual(d["text"][:11], "hello there")
+        self.assertIsNone(dispatch.input_box_detail(cfg, screen="some output\nloading", cursor=(0, 1)))
 
     def test_opencode_send_refuses_typed_text(self):
         self.reg("oc2")

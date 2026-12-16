@@ -3,12 +3,19 @@
 ## Unreleased
 
 ### Fixed
-- `send` no longer reads grey hint text as typed in a current Claude Code: the box line is found with
-  colours removed (a busy Claude Code draws its prompt sign grey, so the box was missed and an earlier
-  line starting with `>` could be read instead), dim / inverse / colour are tracked apart (`\e[2m\e[39m`
-  "Press up to edit queued messages" stays dim), and the grey ramp 236-250 and near-grey true colours
-  count as hints without listing them in `send.ghost_sgr`. When unsure, the text counts as a hint;
-  delivery is checked in the transcript afterwards anyway.
+- `send` reads the input box by the cursor (tmux `cursor_x` / `cursor_y`, or a cursor block the
+  program draws itself), one rule per tool instead of a list of grey colours. An empty box keeps the
+  cursor right after the prompt sign, so text before the cursor is typed. Text after it is a hint
+  only when drawn as that tool draws hints: Claude Code and Codex dim (SGR 2; `\e[2m\e[39m`, as in
+  "Press up to edit queued messages", stays dim), OpenCode's placeholder in its theme's muted colour
+  (the colour of the "·" in the footer under the box). A busy Claude Code's grey prompt sign no
+  longer hides the box, and a grey line starting with `>` under the box is not read as the box.
+- When unsure, `send` refuses: text after the cursor drawn like normal text (a hint, or someone moved
+  the cursor back over what they typed?), or text in the box while the cursor is not on it. Pasting
+  into a half-typed box would send someone's words with the message, and the transcript check
+  afterwards cannot notice. Normal text in near-grey themes (one-dark #abb2bf, solarized dark
+  #839496) and in 256-colour greys reads as typed.
+- `send.ghost_sgr` is empty by default; colours listed there count as hints only after the cursor.
 - A refusal says what was in the box: `input box not empty: "<text>" · line: <the captured line, ESC
   shown as \e> · <how it was read>`, in the output and in deliveries.tsv. New `dispatch.input_box_detail`.
 

@@ -254,11 +254,11 @@ DEFAULTS = {
         # text; the bar lines above it are the input. Empty bar_chars: off.
         "bar_chars": ["┃"],
         "bar_footer_re": r"^\S+ · \S",
-        # The pane is captured with colours; text drawn dim (SGR 2), inverse (a drawn cursor), in a
-        # built-in grey (256 colours 8, 59, 102, 145, 236-250; near-grey true colour) or in one of
-        # these foreground codes is a suggestion / placeholder, not typed, and does not count.
-        "ghost_sgr": ["90", "38;5;8", "38;5;240", "38;5;241", "38;5;242", "38;5;243", "38;5;244",
-                      "38;5;245", "38;5;246", "38;5;247", "38;5;248"],
+        # The box is read by the cursor: text before it was typed; text after it is a hint only when
+        # drawn as the tool draws hints (Claude Code, Codex: dim; OpenCode: its placeholder in the
+        # footer's muted colour). Anything unclear is refused. Optional override, empty by default:
+        # foreground codes (e.g. "38;5;246") whose text after the cursor also counts as a hint.
+        "ghost_sgr": [],
     },
     # `shepherd inbox`: scan logs of live registered sessions, append what needs a human.
     "inbox": {

@@ -61,8 +61,9 @@ target window, the input box as it is now and the id it would look for, and past
 A session that is busy does not take the message in yet: Claude Code shows it as "Queued" and writes
 it to its queue (opencode: its pending table). `send` counts that as sent, result `queued` (exit 0):
 the session reads it when its turn ends; do not send it again.
-The input box is read with colours (`capture-pane -e`): text drawn dim or in a grey listed in
-`send.ghost_sgr` (suggestions and placeholders of Claude Code, Codex, opencode) is not counted as typed.
+The input box is read with colours (`capture-pane -e`) and the cursor: text before the cursor is typed;
+text after it is a hint only when drawn as the tool draws hints (Claude Code, Codex: dim; opencode: its
+placeholder in the footer's muted colour; `send.ghost_sgr` adds colours). Anything unclear is refused.
 Details: [`../dispatch.md`](../dispatch.md).
 
 A reply starts with a header naming the receiver, and ends with "If you are not <name>, answer only

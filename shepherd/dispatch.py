@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import time
 
 from . import adapters, config, registry
@@ -140,24 +141,11 @@ _SGR = re.compile(r"\x1b\[([0-9;:]*)m")
 _OTHER_ESC = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-ln-z]|\][^\x07]*\x07|[()][A-Za-z0-9])")
 
 
-# Grey in the 256-colour table: 8 (bright black), the cube's r=g=b greys, and the greyscale ramp
-# from 236 to 250 (darker ones vanish on a dark background, lighter ones read as plain text).
-_GREY_256 = {"8", "59", "102", "145"} | {str(n) for n in range(236, 251)}
-
-
-def _grey_rgb(rgb):
-    """A true-colour foreground close to grey (channels within 24 of each other, mid brightness)."""
-    try:
-        v = [int(x) for x in rgb]
-    except ValueError:
-        return False
-    return len(v) == 3 and max(v) - min(v) <= 24 and 80 <= sum(v) / 3.0 <= 190
-
-
-def _sgr_apply(params, st, ghost_fg):
-    """Apply one SGR parameter list to the drawing state st (dim, inverse, fg, fg_ghost).
+def _sgr_apply(params, st, ghost_fg=()):
+    """Apply one SGR parameter list to the drawing state st (dim, inv, fg, fg_ghost).
     Dim (2 / 22), inverse (7 / 27) and the foreground colour (30-37, 90-97, 38;5;n, 38;2;r;g;b / 39)
-    are separate: 39 resets the colour only, so text drawn \\e[2m\\e[39m stays dim."""
+    are kept apart: 39 resets the colour only, so text drawn \\e[2m\\e[39m stays dim. fg_ghost is set
+    only for a colour listed in ghost_fg (send.ghost_sgr, an optional override; empty by default)."""
     ps = re.split("[;:]", params) if params else ["0"]
     i = 0
     while i < len(ps):
@@ -166,14 +154,13 @@ def _sgr_apply(params, st, ghost_fg):
             if ps[i + 1] == "5" and i + 2 < len(ps):
                 if p == "38":
                     code = "38;5;" + ps[i + 2]
-                    st["fg"], st["fg_ghost"] = code, code in ghost_fg or ps[i + 2] in _GREY_256
+                    st["fg"], st["fg_ghost"] = code, code in ghost_fg
                 i += 3
                 continue
             if ps[i + 1] == "2" and i + 4 < len(ps):
                 if p == "38":
-                    rgb = ps[i + 2:i + 5]
-                    code = "38;2;" + ";".join(rgb)
-                    st["fg"], st["fg_ghost"] = code, code in ghost_fg or _grey_rgb(rgb)
+                    code = "38;2;" + ";".join(ps[i + 2:i + 5])
+                    st["fg"], st["fg_ghost"] = code, code in ghost_fg
                 i += 5
                 continue
         if p == "0":
@@ -189,22 +176,31 @@ def _sgr_apply(params, st, ghost_fg):
         elif p == "39":
             st["fg"], st["fg_ghost"] = "", False
         elif p.isdigit() and (30 <= int(p) <= 37 or 90 <= int(p) <= 97):
-            st["fg"], st["fg_ghost"] = p, p in ghost_fg or p == "90"
+            st["fg"], st["fg_ghost"] = p, p in ghost_fg
         i += 1
 
 
+def _width(c):
+    """Terminal cells a character takes (wide East Asian characters 2, combining marks 0)."""
+    if unicodedata.combining(c):
+        return 0
+    return 2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+
+
 def _cells(line, ghost_fg=()):
-    """The visible characters of one captured line with how each was drawn.
-    -> [(char, ghost, fg)]: ghost is True for text drawn dim, in a grey foreground or inverse (a
-    drawn cursor), i.e. suggestions / placeholders / prompt decoration nobody typed; fg is the
-    foreground code ("" = the terminal's default)."""
+    """The visible characters of one captured line with how and where each was drawn.
+    -> [dict(c, col, dim, inv, fg, listed)]: col is the screen column (what tmux's cursor_x counts),
+    fg the foreground code ("" = the terminal's default), listed True for a colour in send.ghost_sgr."""
     ghost_fg = set(ghost_fg or ())
     st = {"dim": False, "inv": False, "fg": "", "fg_ghost": False}
-    out, pos = [], 0
+    out, pos, col = [], 0, 0
 
     def take(text):
-        g = st["dim"] or st["inv"] or st["fg_ghost"]
-        out.extend((c, g, st["fg"]) for c in _OTHER_ESC.sub("", text))
+        nonlocal col
+        for c in _OTHER_ESC.sub("", text):
+            out.append({"c": c, "col": col, "dim": st["dim"], "inv": st["inv"], "fg": st["fg"],
+                        "listed": st["fg_ghost"]})
+            col += _width(c)
 
     for m in _SGR.finditer(line):
         take(line[pos:m.start()])
@@ -215,10 +211,8 @@ def _cells(line, ghost_fg=()):
 
 
 def strip_ghost(line, ghost_fg=()):
-    """Drop text drawn dim (SGR 2), inverse, or in a grey foreground (built-in greys or
-    send.ghost_sgr), then all other escapes. -> plain text a human actually typed or the program
-    printed bright."""
-    return "".join(c for c, g, _ in _cells(line, ghost_fg) if not g)
+    """Drop text drawn dim (SGR 2) or in a colour listed in ghost_fg, then all other escapes."""
+    return "".join(x["c"] for x in _cells(line, ghost_fg) if not (x["dim"] or x["listed"]))
 
 
 def _shown(raw, n=200):
@@ -227,15 +221,16 @@ def _shown(raw, n=200):
     return s if len(s) <= n else s[:n] + "…"
 
 
-def _colour_reading(cells):
-    """How the counted characters were drawn, for a refusal note."""
-    fgs = sorted({fg for c, g, fg in cells if not g and c.strip()})
-    if not fgs:
-        return "nothing counted"
-    names = ["default colour" if not f else f for f in fgs]
-    hint = [f for f in fgs if f]
-    return ("counted as typed: drawn in %s, not dim / grey" % ", ".join(names)) + (
-        " (if that is a hint colour, add it to send.ghost_sgr)" if hint else "")
+def _drawn(cells):
+    """How some characters were drawn, for a refusal note: "dim, 38;5;250" / "default colour"."""
+    seen = []
+    for x in cells:
+        if not x["c"].strip():
+            continue
+        d = ("dim " if x["dim"] else "") + (x["fg"] or "default colour")
+        if d not in seen:
+            seen.append(d)
+    return ", ".join(seen) or "nothing"
 
 
 def window_alive(cfg, window):
@@ -273,20 +268,40 @@ CHOICE_BOX = ("the window shows the 'resume from summary' choice box, not its in
               "(shepherd resume picks resume.summary_box.choose; by hand: Down, Enter for the full session)")
 
 
-def input_box(cfg, window):
+def input_box(cfg, window, tool=None):
     """Text in the input box of `window` that a human typed, or "" / None (no box seen).
-    Captured with colours (-e) so dim / grey suggestion text is not counted as typed."""
-    d = input_box_detail(cfg, window)
+    Read with colours and the cursor (input_box_detail)."""
+    d = input_box_detail(cfg, window, tool=tool)
     return None if d is None else d["text"]
 
 
-def input_box_detail(cfg, window=None, screen=None):
-    """The input box of `window` (or of the captured `screen` text). -> None when no box is seen,
-    else {"text": what a human typed ("" when only hints), "raw": the box line as captured,
-    "reading": how its characters were drawn}.
-    The box line is found on the line with colours removed (a busy Claude Code draws its prompt sign
-    grey); only then is the grey / dim text in it dropped. When in doubt the text counts as a hint:
-    send checks the transcript afterwards anyway, and a message sent twice is better than one stuck."""
+def _cursor(cfg, window):
+    """tmux's cursor in `window`: (x, y) on the visible screen, or None when hidden / unknown."""
+    p = _tmux(cfg, "display-message", "-p", "-t", window, "#{cursor_x} #{cursor_y} #{cursor_flag}")
+    try:
+        x, y, flag = p.stdout.split()[:3]
+        return (int(x), int(y)) if p.returncode == 0 and flag == "1" else None
+    except ValueError:
+        return None
+
+
+# How each tool marks text in its input box that nobody typed, read only after the cursor:
+#   claude, codex: suggestions / placeholders drawn dim (SGR 2).
+#   opencode: no suggestions; an empty box shows a placeholder in the theme's muted colour, the colour
+#   of the "·" in the footer under the box (read from the screen, not a fixed colour).
+HINT_STYLE = {"claude": "dim", "codex": "dim", "opencode": "placeholder"}
+
+
+def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
+    """The input box of `window` (or of the captured `screen` with `cursor` = (x, y)).
+    -> None when no box is seen, else {"text": what a human typed ("" when nothing), "raw": the box
+    line as captured, "reading": why it was read so}.
+    Judged by the cursor: an empty box keeps the cursor right after the prompt sign, so text before the
+    cursor was typed; text after it is a hint only when drawn the way `tool` draws hints (HINT_STYLE;
+    send.ghost_sgr colours count too). Anything else - text after the cursor drawn like normal text
+    (a hint, or someone moved the cursor back?), no cursor on the box - counts as typed, and send
+    refuses: pasting into a half-typed box would send someone's words with ours, and the transcript
+    check afterwards could not tell."""
     sc = cfg["send"]
     if not sc.get("input_re"):
         return None
@@ -295,25 +310,104 @@ def input_box_detail(cfg, window=None, screen=None):
         if cap.returncode != 0:
             return None
         screen = cap.stdout
+        if cursor is None:
+            cursor = _cursor(cfg, window)
     ghost_fg = sc.get("ghost_sgr") or ()
-    raw = screen.splitlines()
+    raw = screen.split("\n")
     cells = [_cells(l, ghost_fg) for l in raw]
-    plain = ["".join(c for c, _, _ in cs) for cs in cells]
-    for i in range(len(raw) - 1, -1, -1):
-        if not plain[i].strip():
-            continue
+    plain = ["".join(x["c"] for x in cs) for cs in cells]
+    bars = sc.get("bar_chars") or ()
+    bar_pat = re.compile(r"^\s*(?:%s)(?P<input>.*)$" % "|".join(re.escape(b) for b in bars)) if bars else None
+    foot = _bar_footer(sc, plain)
+
+    def box_at(i):
+        """The input part of line i as (cells, "prompt" | "bar"), or None when i is no box line."""
+        if not (0 <= i < len(raw)) or not plain[i].strip():
+            return None
         m = re.match(sc["input_re"], plain[i])
         if m:
-            part = cells[i][m.start("input"):m.end("input")]
-            text = "".join(c for c, g, _ in part if not g).strip()
-            return {"text": text, "raw": raw[i], "reading": _colour_reading(part)}
-    where = []
-    text = _bar_box(sc, ["".join(c for c, g, _ in cs if not g) for cs in cells], plain, where=where)
-    if text is None:
+            return cells[i][m.start("input"):m.end("input")], "prompt"
+        if bar_pat and foot is not None and i < foot:
+            m = bar_pat.match(plain[i])
+            if m:
+                return cells[i][m.start("input"):m.end("input")], "bar"
         return None
-    part = [x for k in where for x in cells[k]]
-    return {"text": text, "raw": " | ".join(raw[k] for k in where), "reading": _colour_reading(
-        [x for x in part if x[0] not in (sc.get("bar_chars") or ())])}
+
+    line, got = None, None
+    if cursor is not None:
+        got = box_at(cursor[1])
+        line = cursor[1] if got else None
+    if got is None:                     # no cursor on a box line: the lowest box line, judged without it
+        for i in range(len(raw) - 1, -1, -1):
+            got = box_at(i)
+            if got and (got[1] == "prompt" or "".join(x["c"] for x in got[0]).strip()):
+                line = i
+                break
+            got = None
+        if got is None and foot is not None:
+            line, got = foot - 1, ([], "bar")
+        if got is None:
+            return None
+    part, kind = got
+    part = [x for x in part if x["c"] not in bars and x["c"] not in "│|"] if kind == "bar" else \
+        [x for x in part if x["c"] not in "│"]
+    # the box's shape says which tool drew it: a bar box is OpenCode's, whatever the registry says
+    style = "placeholder" if kind == "bar" else (HINT_STYLE.get(tool) or "dim")
+    muted = _bar_muted(raw[foot], ghost_fg) if (style == "placeholder" and foot is not None) else None
+    text_all = "".join(x["c"] for x in part).strip()
+    res = {"text": "", "raw": raw[line], "reading": ""}
+    if not text_all:
+        res["reading"] = "box empty"
+        return res
+    if cursor is None or line != cursor[1]:
+        res.update(text=text_all, reading="the cursor is not on the box line (%s), so typed text cannot be told "
+                   "from a hint; drawn %s" % ("hidden" if cursor is None else "row %d" % cursor[1], _drawn(part)))
+        return res
+    inv = [x for x in part if x["inv"]]                 # a cursor the program draws itself
+    cx = inv[0]["col"] if inv else cursor[0]
+    before = [x for x in part if x["col"] < cx and x["c"].strip()]
+    after = [x for x in part if x["col"] >= cx and x["c"].strip()]
+    if before:
+        res.update(text=text_all, reading="text before the cursor (column %d): typed; drawn %s" % (cx, _drawn(before)))
+        return res
+
+    def hint(x):
+        if x["listed"]:
+            return True
+        if style == "dim":
+            return x["dim"]
+        return muted is not None and x["fg"] == muted
+
+    if all(hint(x) for x in after):
+        res["reading"] = "only a hint after the cursor (%s)" % (
+            "dim" if style == "dim" else "placeholder colour %s" % muted)
+        return res
+    res.update(text=text_all, reading="nothing before the cursor, but the text after it is drawn %s, not as %s "
+               "hints are drawn (%s): a hint, or the cursor moved back over typed text" % (
+                   _drawn(after), "OpenCode" if kind == "bar" else (tool or "prompt-box"), "dim" if style == "dim" else "the footer's muted colour %s" % muted))
+    return res
+
+
+def _bar_footer(sc, plain):
+    """Index of the footer line of a bar box (send.bar_footer_re), or None."""
+    bars = sc.get("bar_chars") or ()
+    foot = sc.get("bar_footer_re")
+    if not bars or not foot:
+        return None
+    pat = re.compile(r"^\s*(?:%s)(?P<rest>.*)$" % "|".join(re.escape(b) for b in bars))
+    for i in range(len(plain) - 1, -1, -1):
+        m = pat.match(plain[i])
+        if m and re.search(foot, m.group("rest").strip()):
+            return i
+    return None
+
+
+def _bar_muted(footer_raw, ghost_fg=()):
+    """OpenCode's muted colour: the foreground of the "·" in the footer under its box, or None."""
+    for x in _cells(footer_raw, ghost_fg):
+        if x["c"] == "·":
+            return x["fg"] or None
+    return None
 
 
 def box_refusal(d):
@@ -372,47 +466,6 @@ def answer_resume_choice(cfg, window, box):
     if _tmux(cfg, "send-keys", "-t", window, "Enter").returncode != 0:
         return None, "tmux send-keys failed"
     return box["options"][idx][1], ""
-
-
-def _bar_box(sc, lines, plain=None, where=None):
-    """An input box drawn as a bar on its left with no prompt sign (opencode 2.x):
-        ┃
-        ┃  typed text (or a dim placeholder)
-        ┃
-        ┃  Build · Model name  Provider        <- send.bar_footer_re
-    -> the typed text ("" when only a placeholder) or None when no such box is on screen."""
-    bars = sc.get("bar_chars") or ()
-    foot = sc.get("bar_footer_re")
-    if not bars or not foot:
-        return None
-    pat = re.compile(r"^\s*(?:%s)(?P<rest>.*)$" % "|".join(re.escape(b) for b in bars))
-    k = None
-    for i in range(len(lines) - 1, -1, -1):
-        m = pat.match(plain[i] if plain else lines[i])
-        if m and re.search(foot, m.group("rest").strip()):
-            k = i
-            break
-    if k is None:
-        return None
-    got, i = [], k - 1
-    while i >= 0 and (pat.match(lines[i]) and not pat.match(lines[i]).group("rest").strip()):
-        i -= 1                                   # the empty bar line(s) above the footer
-    while i >= 0:
-        m = pat.match(lines[i])
-        if not m or not m.group("rest").strip():
-            break
-        got.insert(0, m.group("rest").strip())
-        if where is not None:
-            where.insert(0, i)
-        i -= 1
-    if where is not None and not got:           # only a placeholder: show the bar lines with text on them
-        src = plain or lines
-        i = k - 1
-        while i >= 0 and pat.match(src[i]):
-            if pat.match(src[i]).group("rest").strip():
-                where.insert(0, i)
-            i -= 1
-    return " ".join(got)
 
 
 def _spill(cfg, to, body, sender, src_path=None, write=True):
@@ -505,7 +558,7 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
         return dict(out, refused=why)
     if ":" not in r["window"]:
         return dict(out, refused=_no_window(r))
-    det = input_box_detail(cfg, r["window"])
+    det = input_box_detail(cfg, r["window"], tool=r["tool"])
     out["input"] = None if det is None else det["text"]
     if sc.get("spill", True) and body.strip() and _too_long(cfg, sender, to, body):
         out["spill"], body = _spill(cfg, to, body, sender, src_path, write=False)
@@ -550,7 +603,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     was_done = r["state"] == "done"
     if ":" not in r["window"]:
         return done(False, "refused", note=_no_window(r))
-    det = input_box_detail(cfg, r["window"])
+    det = input_box_detail(cfg, r["window"], tool=r["tool"])
     box = None if det is None else det["text"]
     left = None
     if box and resume_choice(cfg, r["window"]):
@@ -566,7 +619,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         extra = "already in the input box (an earlier send); pressed Enter"
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
         _sleep(sc["enter_delay"])
-        if input_box(cfg, r["window"]):
+        if input_box(cfg, r["window"], r["tool"]):
             _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
             extra += " twice"
         ad = adapters.get(cfg, r["tool"])
@@ -608,7 +661,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
     extra = ""
     _sleep(sc["enter_delay"])
-    box = input_box(cfg, r["window"])
+    box = input_box(cfg, r["window"], r["tool"])
     if box:                          # the Enter was lost: the pasted text still sits in the box
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
         extra = "needed a second Enter"

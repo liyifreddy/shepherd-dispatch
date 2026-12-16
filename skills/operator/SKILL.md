@@ -171,9 +171,9 @@ you register the name by hand so the inbox lists its log.
   back into the inbox. `send` refused with "input box not empty" only when the box holds other text: its
   own earlier message left there gets an Enter and is verified. The refusal quotes the box line as
   captured (`\e[...` shown) and how it was read: before you tell anyone "there is unsent text in the
-  box", look at that line - text after `\e[2m` or in a grey colour is a hint nobody typed (if so,
-  add the colour to `send.ghost_sgr` and send again); pass the error on as a fact only when the line
-  shows real typing.
+  box", look at that line and the reason - "text after the cursor ... cursor moved back" or "cursor
+  is not on the box line" means send could not tell a hint from typing and refused to be safe: look
+  at the window yourself; pass the error on as a fact only when the line shows real typing.
 - The waker is checked, not remembered: while you are registered and no `--wake` waits, every shepherd
   command prints `NOBODY WAITS ON THE INBOX` first, and (Claude Code, started by `shepherd op`) the Stop
   hook `shepherd hook stop` blocks the end of your turn until `--wake` runs again. Workers are never held

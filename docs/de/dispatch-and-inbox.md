@@ -47,7 +47,7 @@ verdrahteten Dateimuster – und hängt neue Statuszeilen, „stuck“, Anfragen
 Datei `<state_dir>/inbox.md` an. Eine schon übernommene Zeile (Sitzung + Zeilentext, eine Statuszeile trägt ihre Uhrzeit) wird nie ein zweites Mal übernommen, auch wenn eine gelöschte oder geänderte Zeile das Log kürzer macht und es von vorn gelesen wird. Ein laufender Posteingang schreibt bei jedem Durchlauf `<state_dir>/inbox_heartbeat.json`; fehlt sie,
 ist sie älter als drei Intervalle, ist der Prozess weg oder nach `--wake` beendet, geben `ls`, `status`,
 `eod`, `up` und `op` als erste Zeile `inbox.dead_banner` aus. `send` liest das Eingabefeld mit Farben
-(`capture-pane -e`); gedimmter oder grauer Vorschlagstext (`send.ghost_sgr`) zählt nicht als getippt. Ist der erwartete
+(`capture-pane -e`) und am Cursor: Text vor dem Cursor gilt als getippt; Text dahinter nur dann als Vorschlag, wenn er so gezeichnet ist wie die Vorschläge des Werkzeugs (Claude Code, Codex: gedimmt; opencode: Platzhalter in der gedämpften Farbe der Fußzeile; `send.ghost_sgr` ergänzt Farben). Im Zweifel lehnt `send` ab. Ist der erwartete
 Zeitpunkt vorbei und gibt es keinen Abschlussnachweis: sofort nachsehen.
 
 ### Offen und erledigt

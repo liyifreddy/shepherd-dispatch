@@ -50,7 +50,7 @@ shepherd send A-1118-ab001-parser-cc --text "用 tests/data 里的样例，不�
 
 对方正忙时话先进它的待发队列：Claude Code 屏上显示「Queued」、会话记录里记一笔排队（opencode 记在 pending 表）。`send` 认出来就算送到，结果写 `queued`（退出码 0）：这一轮做完它会读到，别重发。
 
-看输入框时带颜色抓屏（`capture-pane -e`）：暗色或 `send.ghost_sgr` 里列的灰色文字（Claude Code、Codex、opencode 的灰色建议和占位字）不算有字。
+看输入框时带颜色抓屏（`capture-pane -e`），并看光标：光标前面的字算打的；光标后面的字，只有画法和这个工具的提示字一样时才不算（Claude Code、Codex：暗色；opencode：占位字用框下面一行的淡色；`send.ghost_sgr` 可以另加颜色）。拿不准就拒。
 
 回复第一行写给谁，末尾写「如果你不是 <名字>，只回『发错了』，别的什么都不做」。贴错窗口是常事，这句让对方能自己认出来。
 

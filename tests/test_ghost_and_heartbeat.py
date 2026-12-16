@@ -31,12 +31,14 @@ class Ghost(D):
         return dispatch.send_plan(config.load(), "b", "hello there, a message")
     def test_ghost_not_typed(self):
         self.reg("b")
-        for k in ("claude_ghost", "claude_ghost_256", "claude_ghost_rgb", "codex_ghost", "opencode_ghost"):
+        for k in ("claude_ghost", "codex_ghost"):
             self.pane(PANES[k]); p = self.plan()
             self.assertEqual(p["refused"], "", (k, p)); self.assertFalse(p["input"], k)
     def test_typed_refused(self):
         self.reg("b")
-        for k in ("claude_typed", "claude_typed_after_ghost", "codex_typed", "opencode_typed"):
+        # hints in a colour only (not dim) are not hints by default: send.ghost_sgr is empty
+        for k in ("claude_typed", "claude_typed_after_ghost", "codex_typed", "opencode_typed",
+                  "claude_ghost_256", "claude_ghost_rgb", "opencode_ghost"):
             self.pane(PANES[k]); p = self.plan()
             self.assertTrue(p["refused"].startswith("input box not empty: "), (k, p)); self.assertTrue(p["input"], k)
     def test_send_through_ghost(self):
@@ -49,6 +51,7 @@ class Ghost(D):
     def test_strip(self):
         self.assertEqual(dispatch.strip_ghost("a" + E + "[2mb" + E + "[22mc"), "ac")
         self.assertEqual(dispatch.strip_ghost("a" + E + "[90mb" + E + "[0mc", ["90"]), "ac")
+        self.assertEqual(dispatch.strip_ghost("a" + E + "[90mb" + E + "[0mc"), "abc")
         self.assertEqual(dispatch.strip_ghost("a" + E + "[31mb" + E + "[0mc", ["90"]), "abc")
 
 class Heartbeat(D):

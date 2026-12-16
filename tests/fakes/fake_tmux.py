@@ -125,6 +125,85 @@ if cmd == "send-keys":
             c.commit()
         st["_input"][t] = ""
     save(); sys.exit(0)
+def fake_cursor(pane):
+    """Where a tool would leave its cursor: on the input box line, after what was typed there (dim text
+    and the opencode placeholder colour are not typed). -> (x, y) or None."""
+    import re as _re, unicodedata as _u
+    lines = pane.split("\n")
+    plain = [_re.sub(r"\x1b\[[0-9;:]*m", "", l) for l in lines]
+    foot = next((i for i in range(len(plain) - 1, -1, -1) if _re.search(r"┃\s+\S+ · \S", plain[i])), None)
+    for i in range(len(lines) - 1, -1, -1):
+        m = _re.match(r"^\s*[│|]?\s*[>❯›](?:[ \xa0]|$)", plain[i])
+        if m:
+            start = len(m.group(0))
+        elif foot is not None and i < foot and "┃" in plain[i] and plain[i].split("┃", 1)[1].strip():
+            rest = plain[i].split("┃", 1)[1]
+            start = len(plain[i].split("┃", 1)[0]) + 1 + len(rest) - len(rest.lstrip())
+        else:
+            continue
+        x, col, dim, fg, pos = start, 0, False, "", 0
+        cells = []
+        for mm in list(_re.finditer(r"\x1b\[([0-9;:]*)m", lines[i])) + [None]:
+            seg = lines[i][pos:mm.start() if mm else len(lines[i])]
+            for c in seg:
+                cells.append((c, col, dim or fg == "38;2;128;128;128"))
+                col += 2 if _u.east_asian_width(c) in ("W", "F") else 1
+            if mm:
+                ps, j = (mm.group(1) or "0").split(";"), 0
+                while j < len(ps):
+                    q = ps[j] or "0"
+                    if q in ("38", "48") and j + 1 < len(ps):
+                        n = 3 if ps[j + 1] == "5" else 5
+                        if q == "38":
+                            fg = ";".join(ps[j:j + n])
+                        j += n
+                        continue
+                    if q == "0":
+                        dim, fg = False, ""
+                    elif q == "2":
+                        dim = True
+                    elif q == "22":
+                        dim = False
+                    elif q == "39":
+                        fg = ""
+                    j += 1
+                pos = mm.end()
+        # the prompt column in cells (wide characters before it shift it)
+        cstart = next((cc for k, (c, cc, h) in enumerate(cells) if k == start), col)
+        x = cstart
+        for c, cc, h in cells[start:]:
+            if c.strip() and c not in "│" and not h:
+                x = cc + (2 if _u.east_asian_width(c) in ("W", "F") else 1)
+        return x, i
+    return None
+
+
+def fake_pane(t):
+    pane = st.get("_pane", {}).get(t)
+    if pane is None and os.environ.get("FAKE_TMUX_PANE"):
+        pane = os.environ["FAKE_TMUX_PANE"]
+    if pane is None and os.environ.get("FAKE_TMUX_STYLE") == "opencode":
+        return None
+    if pane is None:
+        pane = "some output\n> " + st.get("_input", {}).get(t, "")
+    return pane
+
+
+if cmd == "display-message":
+    t = opt("-t")
+    cur = st.get("_cursor", {}).get(t)
+    if cur is None:
+        pane = fake_pane(t)
+        if pane is None and os.environ.get("FAKE_TMUX_STYLE") == "opencode":
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "opencode_screen.txt"),
+                      encoding="utf-8") as fh:
+                pane = fh.read()
+            typed = st.get("_input", {}).get(t, "")
+            if typed:
+                import re as _re
+                pane = _re.sub(r"\x1b\[38;2;128;128;128mAsk anything[^\x1b]*", typed.replace("\\", "\\\\"), pane, count=1)
+        cur = fake_cursor(pane) if pane is not None else None
+    print("%d %d %d" % (cur[0], cur[1], 1) if cur else "0 0 0"); sys.exit(0)
 if cmd == "capture-pane":
     pane = st.get("_pane", {}).get(opt("-t"))
     if pane is None and box_open(opt("-t")):
