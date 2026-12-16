@@ -225,6 +225,45 @@ class LogLag(BaseResume):
         self.assertEqual(self.sh("close", "t7"), 0, self.err)
         self.assertIn("reply time unknown", self.out)
 
+    def test_stamped_into_another_log_is_compared_with_that_one(self):
+        now = time.time()
+        log = self.talk("t8", now - 1200, now - 900, now - 1500)
+        other = os.path.join(self.t, "t8-batch.md")
+        open(other, "w").write("x\n")
+        os.utime(other, (now - 800, now - 800))
+        d = os.path.join(os.environ["SHEPHERD_CLAUDE_PROJECTS"], re.sub(r"[^A-Za-z0-9]", "-", self.work))
+        with open(os.path.join(d, "sid-t8.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "assistant", "timestamp": iso(now - 850), "message": {
+                "role": "assistant", "content": [{"type": "tool_use", "name": "Bash", "input": {
+                    "command": "shepherd stamp 已交 · x --log '%s'" % other}}]}}) + "\n")
+        turn = adapters.get(config.load(), "claude").last_turn(self.work, "sid-t8")
+        self.assertEqual(turn["log_seen"], other)
+        res = dispatch.reply_after_log(config.load(), self.row("t8"))
+        self.assertEqual(res["state"], "ok")
+        self.assertEqual(res["other_log"], other)
+        self.assertEqual(self.sh("status"), 0)
+        self.assertNotIn("REPLIED AFTER", self.out)
+        self.assertIn("t8 last stamped log %s, not the registered %s" % (other, log), self.out)
+        self.assertIn("shepherd relog t8 %s" % other, self.out)
+        self.assertEqual(self.sh("close", "t8"), 0, self.err)
+
+    def test_relog(self):
+        self.reg("t9")
+        other = os.path.join(self.t, "t9-new.md")
+        self.assertEqual(self.sh("relog", "t9", other), 2)
+        open(other, "w").write("x\n")
+        self.assertEqual(self.sh("relog", "t9", other), 0, self.err)
+        self.assertEqual(self.row("t9")["log_path"], other)
+        self.assertEqual(self.sh("relog", "nobody", other), 2)
+
+    def test_stamped_log_gone_and_registered_gone_is_unknown(self):
+        now = time.time()
+        log = self.talk("t10", now - 1200, now - 900, now - 1500)
+        os.remove(log)
+        res = dispatch.reply_after_log(config.load(), self.row("t10"))
+        self.assertEqual(res["state"], "unknown")
+        self.assertEqual(res["why"], "log not readable")
+
     def test_opencode_v2_last_turn(self):
         db = os.environ["SHEPHERD_OPENCODE_DB"]
         c = sqlite3.connect(db)

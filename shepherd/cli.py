@@ -1195,13 +1195,35 @@ def cmd_skill(cfg, a):
             print("%s exists and differs from the shipped skill; left as it is (--force backs it up and replaces it)"
                   % dst)
             return 0
-        bak = "%s.bak-%s" % (dst, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
-        os.rename(dst, bak)
-        print("backed up the old one to %s" % bak)
+        bak = skill_backup(dst)
+        print("backed up the old one to %s (outside the skills folder, so it is not loaded as a second skill; "
+              "the newest %d are kept)" % (bak, SKILL_BACKUPS_KEPT))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "__init__.py"))
     print("installed the operator skill: %s" % dst)
     return 0
+
+
+SKILL_BACKUPS_KEPT = 3
+
+
+def skill_backup(dst):
+    """Move an installed skill folder to <skills folder>/../skill-backups/<name>.bak-<time> and keep the newest
+    SKILL_BACKUPS_KEPT there. A copy left inside the skills folder is loaded by Claude Code as a second skill
+    of the same name. -> the backup's path."""
+    base = os.path.basename(os.path.normpath(dst))
+    where = os.path.join(os.path.dirname(os.path.dirname(os.path.normpath(dst))), "skill-backups")
+    os.makedirs(where, exist_ok=True)
+    bak = os.path.join(where, "%s.bak-%s" % (base, datetime.datetime.now().strftime("%Y%m%d-%H%M%S")))
+    n = 1
+    while os.path.exists(bak):
+        n += 1
+        bak = os.path.join(where, "%s.bak-%s-%d" % (base, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), n))
+    shutil.move(dst, bak)
+    old = sorted(p for p in os.listdir(where) if p.startswith(base + ".bak-"))
+    for p in old[:-SKILL_BACKUPS_KEPT]:
+        shutil.rmtree(os.path.join(where, p), ignore_errors=True)
+    return bak
 
 
 def skill_path():
@@ -2199,6 +2221,20 @@ def stamp_line(cfg, word, note, name=None):
     return line, None
 
 
+def cmd_relog(cfg, a):
+    """Point a registered session at the log it really writes (the status check and inbox read that one)."""
+    if not registry.find(registry.load(cfg), a.name):
+        err("not registered: %s" % a.name)
+        return 2
+    path = os.path.abspath(os.path.expanduser(a.log))
+    if not os.path.isfile(path):
+        err("no such file: %s; nothing changed" % path)
+        return 2
+    old = registry.update(cfg, a.name, log_path=path)
+    print("%s · log %s" % (a.name, old["log_path"]))
+    return 0
+
+
 def cmd_reopen(cfg, a):
     r = registry.find(registry.load(cfg), a.name)
     if not r:
@@ -2349,6 +2385,11 @@ def parser():
     s.add_argument("name")
     s.add_argument("--from", dest="sender", help="who reopened it (default $SHEPHERD_NAME)")
     s.set_defaults(fn=cmd_reopen)
+
+    s = sub.add_parser("relog", help="change the log a session is registered with (when it writes another one)")
+    s.add_argument("name")
+    s.add_argument("log")
+    s.set_defaults(fn=cmd_relog)
 
     s = sub.add_parser("notify", help="tell the operator: one marked line in the inbox (wakes `inbox --wake`)")
     s.add_argument("text", nargs="+")

@@ -274,6 +274,10 @@ DEFAULTS = {
                                   "log before you forward it, commit, hand over or close it)",
         "reply_after_log_item": "{name} replied {reply}, log last written {log}",
         "reply_unknown_item": "{name}: reply time unknown ({why})",
+        # The log a session last stamped into (`stamp --log`) when it is not the registered one; the
+        # check then compares with the newer of the two.
+        "other_log_item": "{name} last stamped log {seen}, not the registered {log} (to re-register: "
+                          "shepherd relog {name} {seen})",
         "close_refused_msg": "{item}: what it said after that may be missing from its log; ask it to add it, "
                              "then close (or close --force)",
         "keywords": ["please decide", "please review", "please forward", "need a decision", "stuck", "blocked"],

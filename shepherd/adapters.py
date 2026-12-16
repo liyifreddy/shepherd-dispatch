@@ -101,6 +101,15 @@ def first_line_matches(text, first_line):
     return not (rest[0] == "." and len(rest) > 1 and not rest[1].isspace())
 
 
+_LOG_NAMED = re.compile(r"""--log[ =]+['"]?(/[^\s'"`]+)""")
+
+
+def logs_named(text):
+    """The last log a session named itself (`shepherd stamp ... --log <path>`, an absolute path); None if none."""
+    hits = _LOG_NAMED.findall(text or "")
+    return hits[-1] if hits else None
+
+
 def _text_of(content):
     if isinstance(content, str):
         return content
@@ -296,7 +305,7 @@ class Claude(Adapter):
         f = os.path.join(self.projects_dir(cwd), native_id + ".jsonl")
         if not os.path.isfile(f):
             return None
-        human = reply = last = None
+        human = reply = last = seen = None
         what = ""
         for line in tail_lines(f, TAIL_BYTES):
             try:
@@ -329,15 +338,18 @@ class Claude(Adapter):
                 elif isinstance(c, dict) and c.get("type") == "tool_use":
                     inp = c.get("input") if isinstance(c.get("input"), dict) else {}
                     arg = inp.get("command") or inp.get("description") or inp.get("file_path") or inp.get("code") or ""
+                    seen = logs_named(inp.get("command") or inp.get("code") or "") or seen
                     tools.append("%s %s" % (c.get("name") or "tool", _short(arg, 80)))
             if isinstance(content, str) and content.strip():
                 texts.append(content)
+            for x in texts:
+                seen = logs_named(x) or seen
             if texts:
                 reply = t if human is not None else reply
             if texts or tools:
                 last = t
                 what = ("tool " + tools[-1]) if tools else ("text: " + _short(texts[-1], 80))
-        return {"human": human, "reply": reply, "last": last, "what": what}
+        return {"human": human, "reply": reply, "last": last, "what": what, "log_seen": seen}
 
     def transcript_has(self, cwd, native_id, needle):
         if not native_id:

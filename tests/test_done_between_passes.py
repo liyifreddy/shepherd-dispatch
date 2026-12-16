@@ -9,7 +9,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_dispatch import D  # noqa: E402
-from shepherd import config, dispatch, registry  # noqa: E402
+from shepherd import cli, config, dispatch, registry  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -74,8 +74,21 @@ class TestDataFiles(D):
         self.assertIn("left as it is", self.out)
         self.assertTrue(open(os.path.join(dst, "SKILL.md")).read().endswith("mine\n"))
         self.assertEqual(self.sh("skill", "install", "--dest", dst, "--force"), 0, self.err)
-        self.assertEqual(len([n for n in os.listdir(os.path.dirname(dst)) if ".bak-" in n]), 1)
+        self.assertEqual([n for n in os.listdir(os.path.dirname(dst)) if ".bak-" in n], [])
+        baks = os.path.join(self.t, "skill-backups")
+        self.assertEqual(len([n for n in os.listdir(baks) if n.startswith("shepherd-operator.bak-")]), 1)
+        self.assertIn(baks, self.out)
         self.assertFalse(open(os.path.join(dst, "SKILL.md")).read().endswith("mine\n"))
+
+    def test_skill_backups_keep_the_newest_few(self):
+        dst = os.path.join(self.t, "sk", "shepherd-operator")
+        self.sh("skill", "install", "--dest", dst)
+        for i in range(cli.SKILL_BACKUPS_KEPT + 2):
+            open(os.path.join(dst, "SKILL.md"), "a").write("mine %d\n" % i)
+            self.assertEqual(self.sh("skill", "install", "--dest", dst, "--force"), 0, self.err)
+        baks = os.listdir(os.path.join(self.t, "skill-backups"))
+        self.assertEqual(len(baks), cli.SKILL_BACKUPS_KEPT)
+        self.assertEqual(os.listdir(os.path.join(self.t, "sk")), ["shepherd-operator"])
 
 
 def _wheel(out):

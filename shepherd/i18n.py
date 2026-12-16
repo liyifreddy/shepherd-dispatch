@@ -116,6 +116,8 @@ PACKS = {
                                                 "先让它把说过的补进日志）",
                       "reply_after_log_item": "{name} {reply} 回复过，日志最后改于 {log}",
                       "reply_unknown_item": "{name}：回复时间未知（{why}）",
+                      "other_log_item": "{name} 最近写的日志是 {seen}，和登记的 {log} 不一样"
+                                        "（改登记：shepherd relog {name} {seen}）",
                       "close_refused_msg": "{item}：之后说的可能没进日志；先让它补，再关（或 close --force）"},
             "registry": {"lock_busy_msg": "{file} 的锁被 pid {pid}（{what}）握着 {secs} 秒，没办；下一步：{hint}"},
             "resume": {"cannot_banner": "续不起的在册会话 {n} 个：", "table_words": ["续上", "没续上"],
@@ -226,6 +228,8 @@ PACKS = {
                                                 "Commit, Übergabe oder Schließen ins Log nachtragen lassen)",
                       "reply_after_log_item": "{name} antwortete {reply}, Log zuletzt {log}",
                       "reply_unknown_item": "{name}: Antwortzeit unbekannt ({why})",
+                      "other_log_item": "{name} schrieb zuletzt ins Log {seen}, eingetragen ist {log} "
+                                        "(umtragen: shepherd relog {name} {seen})",
                       "close_refused_msg": "{item}: was danach gesagt wurde, fehlt vielleicht im Log; erst nachtragen "
                                            "lassen, dann schließen (oder close --force)"},
             "registry": {"lock_busy_msg": "Sperre {file} seit {secs} s von pid {pid} ({what}) gehalten; nichts "

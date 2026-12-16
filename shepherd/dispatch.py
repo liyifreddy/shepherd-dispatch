@@ -1934,13 +1934,24 @@ def reply_after_log(cfg, r):
     try:
         out["log"] = os.path.getmtime(os.path.expanduser(r.get("log_path") or ""))
     except OSError:
-        return dict(out, why="log not readable")
+        out["log"] = None
     try:
         turn = adapters.get(cfg, r["tool"]).last_turn(r.get("cwd") or os.getcwd(), r["native_id"])
     except (SystemExit, Exception) as e:          # a reader must never break ls / close
         return dict(out, why="%s transcript: %s" % (r["tool"], e))
     if turn is None:
         return dict(out, why="%s transcript not readable" % r["tool"])
+    # the log it last stamped into, when that is not the registered one: compare with the newer of the two
+    seen = turn.get("log_seen")
+    if seen and os.path.abspath(os.path.expanduser(seen)) != os.path.abspath(os.path.expanduser(r["log_path"])):
+        out["other_log"] = seen
+        try:
+            t = os.path.getmtime(seen)
+            out["log"] = t if out["log"] is None else max(out["log"], t)
+        except OSError:
+            pass
+    if out["log"] is None:
+        return dict(out, why="log not readable")
     out["reply"] = turn.get("reply")
     late = out["reply"] is not None and out["reply"] > out["log"] + mins * 60
     return dict(out, state="late" if late else "ok")
@@ -1949,13 +1960,23 @@ def reply_after_log(cfg, r):
 def reply_after_log_text(cfg, r, res):
     """One short phrase for a row: "" when nothing to say."""
     ic = cfg["inbox"]
-    if not res or res["state"] == "ok":
+    if not res:
         return ""
+    other = ""
+    if res.get("other_log"):
+        other = handover_fill(ic.get("other_log_item") or
+                              "{name} last stamped log {seen}, not the registered {log} (to re-register: "
+                              "shepherd relog {name} {seen})",
+                              {"name": r["name"], "seen": res["other_log"], "log": r["log_path"]})
+    if res["state"] == "ok":
+        return other
     if res["state"] == "late":
-        return handover_fill(ic.get("reply_after_log_item") or "{name} replied {reply}, log last written {log}",
+        main = handover_fill(ic.get("reply_after_log_item") or "{name} replied {reply}, log last written {log}",
                              {"name": r["name"], "reply": _hm(cfg, res["reply"]), "log": _hm(cfg, res["log"])})
-    return handover_fill(ic.get("reply_unknown_item") or "{name}: reply time unknown ({why})",
-                         {"name": r["name"], "why": res["why"]})
+    else:
+        main = handover_fill(ic.get("reply_unknown_item") or "{name}: reply time unknown ({why})",
+                             {"name": r["name"], "why": res["why"]})
+    return main + ("; " + other if other else "")
 
 
 def handover_fill(text, f):
