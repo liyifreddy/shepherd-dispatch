@@ -86,6 +86,50 @@ TYPED = {   # name: (screen, cursor, tool, what was typed)
 }
 
 
+def claude_rows(rows, x, row, top=RULE):
+    """A Claude Code box of several lines; the cursor in column x of its line `row`."""
+    head = QUOTE.split("\n") + [top]
+    return "\n".join(head + rows + [RULE, FOOT]), (x, len(head) + row), "claude"
+
+
+def codex_rows(rows, x, row):
+    head = ["› an earlier message", "", "• an answer", ""]
+    foot = ["", "  " + E + "[38;2;246;226;183mmodel medium" + E + "[39m · ~/proj",
+            "  " + E + "[1m?" + E + "[0m for shortcuts"]
+    return "\n".join(head + rows + foot), (x, len(head) + row), "codex"
+
+
+def opencode_rows(rows, x, row, beside=""):
+    """The real OpenCode screen with several lines in its box (`beside`: text right of the box)."""
+    lines = OC.split("\n")
+    blank = lines[OC_Y - 1]
+    white = E + "[48;2;30;30;30m"
+    assert white in blank
+    new = [blank.replace(white + "  ", white + "  " + E + "[38;2;238;238;238m" + r + E + "[38;2;255;255;255m", 1)
+           .replace(" " * len(r) + E + "[48;2;10;10;10m", E + "[48;2;10;10;10m" + beside) for r in rows]
+    return "\n".join(lines[:OC_Y] + new + lines[OC_Y + 1:]), (OC_X + x, OC_Y + row), "opencode"
+
+
+CL, CX = E + "[39m❯", E + "[1m›" + E + "[0m"      # an empty first line: the prompt sign alone
+SECOND = "  second line"
+MULTI = {   # name: (screen, cursor, tool), the words that must be read as typed
+    "claude, only line 2, cursor on line 1": (claude_rows([CL, SECOND], 2, 0), "second line"),
+    "claude, only line 2, cursor after it": (claude_rows([CL, SECOND], 13, 1), "second line"),
+    "claude, cursor on an empty line 3": (claude_rows([CL + NB + "first", SECOND, ""], 2, 2), "first second line"),
+    "claude, line 3 is only >": (claude_rows([CL, SECOND, "  >"], 2, 2), "second line >"),
+    "claude, a typed row of dashes": (claude_rows([CL, "  " + "─" * 20, SECOND], 2, 0), "─" * 20 + " second line"),
+    "claude, prompt sign scrolled away": (claude_rows(["  row 15", "  row 16", ""], 2, 2,
+                                                      top="─── ↑ 18 more " + "─" * 30), "row 15 row 16"),
+    "codex, only line 2, cursor on line 1": (codex_rows([CX, SECOND], 2, 0), "second line"),
+    "codex, only line 2, cursor after it": (codex_rows([CX, SECOND], 13, 1), "second line"),
+    "codex, only line 3": (codex_rows([CX, "", "  third line"], 2, 0), "third line"),
+    "codex, cursor on an empty line 3": (codex_rows([CX + " first", SECOND, ""], 2, 2), "first second line"),
+    "opencode, only line 2, cursor on line 1": (opencode_rows(["", "second line"], 0, 0), "second line"),
+    "opencode, only line 2, cursor after it": (opencode_rows(["", "second line"], 11, 1), "second line"),
+    "opencode, cursor on an empty line 3": (opencode_rows(["first", "second line", ""], 0, 2), "first second line"),
+}
+
+
 class CursorRules(D):
     def read(self, screen, cursor, tool):
         return dispatch.input_box_detail(config.load(), screen=screen, cursor=cursor, tool=tool)
@@ -105,6 +149,38 @@ class CursorRules(D):
             self.assertIn("\\e[", note, k)                    # the captured line, escapes shown
             self.assertIn("drawn ", note, k)                   # and how it was read
             self.assertNotIn("quoted line", note, k)           # not another line on screen
+
+    def test_every_line_of_the_box_counts(self):
+        for k, (args, said) in MULTI.items():
+            d = self.read(*args)
+            self.assertIsNotNone(d, k)
+            self.assertEqual(d["text"], said, (k, d))
+            self.assertIn(said.split()[-1], dispatch.box_refusal(d), k)    # the line it is about is shown
+        d = self.read(*MULTI["claude, only line 2, cursor on line 1"][0])
+        self.assertIn("on a line below", d["reading"])
+        self.assertIn("second line", d["raw"])
+
+    def test_empty_or_hint_on_several_lines(self):
+        hint = [CL + NB + E + "[2ma long suggestion", E + "[2m  that wraps" + E + "[0m"]
+        for k, args in {"claude, wrapped hint": claude_rows(hint, 2, 0),
+                        "claude, two empty lines": claude_rows([CL, ""], 2, 1),
+                        "codex, two empty lines": codex_rows([CX, ""], 2, 0),
+                        "opencode, two empty lines": opencode_rows(["", ""], 0, 1),
+                        "opencode, text beside the box": opencode_rows(["", ""], 0, 0, beside=" Context")}.items():
+            d = self.read(*args)
+            self.assertIsNotNone(d, k)
+            self.assertEqual(d["text"], "", (k, d))
+
+    def test_send_refuses_typing_on_another_line(self):
+        self.reg("b")
+        for k in ("claude, only line 2, cursor on line 1", "claude, prompt sign scrolled away"):
+            (screen, cur, _), said = MULTI[k]
+            self.show(screen, cur)
+            self.sh("send", "b", "--text", "hello")
+            self.assertEqual(self.deliveries()[-1]["result"], "refused", k)
+            self.assertIn('input box not empty: "%s"' % said, self.deliveries()[-1]["note"], k)
+        with open(os.environ["FAKE_TMUX_CALLS"]) as fh:
+            self.assertNotIn("paste-buffer", fh.read())
 
     def test_cursor_moved_back_says_so(self):
         d = self.read(*TYPED["claude typed, cursor moved back"][:3])

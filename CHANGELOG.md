@@ -10,6 +10,9 @@
   "Press up to edit queued messages", stays dim), OpenCode's placeholder in its theme's muted colour
   (the colour of the "·" in the footer under the box). A busy Claude Code's grey prompt sign no
   longer hides the box, and a grey line starting with `>` under the box is not read as the box.
+- Every line of the box is read, not only the one with the prompt sign: with the first line empty and
+  text on the second, or the prompt sign scrolled away by a long input, the box read as empty or was
+  not seen, and `send` would have submitted what someone was typing (the first also in 0.1.5 and before).
 - When unsure, `send` refuses: text after the cursor drawn like normal text (a hint, or someone moved
   the cursor back over what they typed?), or text in the box while the cursor is not on it. Pasting
   into a half-typed box would send someone's words with the message, and the transcript check

@@ -16,7 +16,7 @@ PANES = {
     "claude_typed": "│ > rm -rf build" + E + "[7m " + E + "[27m │",
     "claude_typed_after_ghost": "│ > " + E + "[2mTry x" + E + "[0m" + "\n│ > half typed │",
     # Codex: "›" prompt, dim placeholder
-    "codex_ghost": "▌ Ready\n› " + E + "[2mImplement {feature}" + E + "[0m\n  ⏎ send   ⌃J newline",
+    "codex_ghost": "▌ Ready\n› " + E + "[2mImplement {feature}" + E + "[0m\n\n  model medium · ~/proj",
     "codex_typed": "› " + E + "[1mexplain this" + E + "[0m",
     # opencode: "> " prompt with a truecolour grey placeholder
     "opencode_ghost": "  opencode\n> " + E + "[38;2;128;128;128mAsk anything..." + E + "[0m\n  enter send",

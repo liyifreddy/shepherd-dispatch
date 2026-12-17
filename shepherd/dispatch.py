@@ -295,9 +295,10 @@ HINT_STYLE = {"claude": "dim", "codex": "dim", "opencode": "placeholder"}
 def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     """The input box of `window` (or of the captured `screen` with `cursor` = (x, y)).
     -> None when no box is seen, else {"text": what a human typed ("" when nothing), "raw": the box
-    line as captured, "reading": why it was read so}.
-    Judged by the cursor: an empty box keeps the cursor right after the prompt sign, so text before the
-    cursor was typed; text after it is a hint only when drawn the way `tool` draws hints (HINT_STYLE;
+    lines with text as captured, "reading": why it was read so}.
+    Judged by the cursor, over every line of the box (_box_rows): an empty box keeps the cursor right
+    after the prompt sign, so text before the cursor, on its line or a line above, was typed; text after
+    it, on its line or a line below, is a hint only when drawn the way `tool` draws hints (HINT_STYLE;
     send.ghost_sgr colours count too). Anything else - text after the cursor drawn like normal text
     (a hint, or someone moved the cursor back?), no cursor on the box - counts as typed, and send
     refuses: pasting into a half-typed box would send someone's words with ours, and the transcript
@@ -316,59 +317,31 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     raw = screen.split("\n")
     cells = [_cells(l, ghost_fg) for l in raw]
     plain = ["".join(x["c"] for x in cs) for cs in cells]
-    bars = sc.get("bar_chars") or ()
-    bar_pat = re.compile(r"^\s*(?:%s)(?P<input>.*)$" % "|".join(re.escape(b) for b in bars)) if bars else None
-    foot = _bar_footer(sc, plain)
-
-    def box_at(i):
-        """The input part of line i as (cells, "prompt" | "bar"), or None when i is no box line."""
-        if not (0 <= i < len(raw)) or not plain[i].strip():
-            return None
-        m = re.match(sc["input_re"], plain[i])
-        if m:
-            return cells[i][m.start("input"):m.end("input")], "prompt"
-        if bar_pat and foot is not None and i < foot:
-            m = bar_pat.match(plain[i])
-            if m:
-                return cells[i][m.start("input"):m.end("input")], "bar"
+    cy = cursor[1] if cursor is not None else None
+    rows, kind = _box_rows(sc, cells, plain, cy, tool)
+    if rows is None:
         return None
-
-    line, got = None, None
-    if cursor is not None:
-        got = box_at(cursor[1])
-        line = cursor[1] if got else None
-    if got is None:                     # no cursor on a box line: the lowest box line, judged without it
-        for i in range(len(raw) - 1, -1, -1):
-            got = box_at(i)
-            if got and (got[1] == "prompt" or "".join(x["c"] for x in got[0]).strip()):
-                line = i
-                break
-            got = None
-        if got is None and foot is not None:
-            line, got = foot - 1, ([], "bar")
-        if got is None:
-            return None
-    part, kind = got
-    part = [x for x in part if x["c"] not in bars and x["c"] not in "│|"] if kind == "bar" else \
-        [x for x in part if x["c"] not in "│"]
     # the box's shape says which tool drew it: a bar box is OpenCode's, whatever the registry says
     style = "placeholder" if kind == "bar" else (HINT_STYLE.get(tool) or "dim")
-    muted = _bar_muted(raw[foot], ghost_fg) if (style == "placeholder" and foot is not None) else None
-    text_all = "".join(x["c"] for x in part).strip()
-    res = {"text": "", "raw": raw[line], "reading": ""}
-    if not text_all:
-        res["reading"] = "box empty"
+    muted = _bar_muted(raw[_bar_footer(sc, plain)], ghost_fg) if kind == "bar" else None
+    part = [dict(x, row=i) for i in sorted(rows) for x in rows[i]]
+    filled = [i for i in sorted(rows) if any(x["c"].strip() for x in rows[i])]
+    res = {"text": "", "raw": " | ".join(raw[i] for i in filled), "reading": ""}
+    if not filled:
+        res.update(raw=raw[cy if cy in rows else min(rows)], reading="box empty")
         return res
-    if cursor is None or line != cursor[1]:
+    text_all = " ".join("".join(x["c"] for x in rows[i]).strip() for i in filled)
+    if cy not in rows:
         res.update(text=text_all, reading="the cursor is not on the box line (%s), so typed text cannot be told "
-                   "from a hint; drawn %s" % ("hidden" if cursor is None else "row %d" % cursor[1], _drawn(part)))
+                   "from a hint; drawn %s" % ("hidden" if cursor is None else "row %d" % cy, _drawn(part)))
         return res
-    inv = [x for x in part if x["inv"]]                 # a cursor the program draws itself
-    cx = inv[0]["col"] if inv else cursor[0]
-    before = [x for x in part if x["col"] < cx and x["c"].strip()]
-    after = [x for x in part if x["col"] >= cx and x["c"].strip()]
+    inv = [x for x in rows[cy] if x["inv"]]             # a cursor the program draws itself
+    at = (cy, inv[0]["col"] if inv else cursor[0])
+    before = [x for x in part if (x["row"], x["col"]) < at and x["c"].strip()]
+    after = [x for x in part if (x["row"], x["col"]) >= at and x["c"].strip()]
     if before:
-        res.update(text=text_all, reading="text before the cursor (column %d): typed; drawn %s" % (cx, _drawn(before)))
+        res.update(text=text_all, reading="text before the cursor (column %d%s): typed; drawn %s" % (
+            at[1], "" if any(x["row"] == cy for x in before) else ", on a line above it", _drawn(before)))
         return res
 
     def hint(x):
@@ -382,10 +355,87 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
         res["reading"] = "only a hint after the cursor (%s)" % (
             "dim" if style == "dim" else "placeholder colour %s" % muted)
         return res
-    res.update(text=text_all, reading="nothing before the cursor, but the text after it is drawn %s, not as %s "
+    odd = [x for x in after if not hint(x)]
+    res.update(text=text_all, reading="nothing before the cursor, but the text after it%s is drawn %s, not as %s "
                "hints are drawn (%s): a hint, or the cursor moved back over typed text" % (
-                   _drawn(after), "OpenCode" if kind == "bar" else (tool or "prompt-box"), "dim" if style == "dim" else "the footer's muted colour %s" % muted))
+                   "" if any(x["row"] == cy for x in odd) else ", on a line below,", _drawn(odd),
+                   "OpenCode" if kind == "bar" else (tool or "prompt-box"),
+                   "dim" if style == "dim" else "the footer's muted colour %s" % muted))
     return res
+
+
+def _is_rule(line):
+    """A horizontal rule drawn from the first column: Claude Code's lines above and below its box.
+    Typed lines are indented under the prompt sign, so a typed row of dashes is not one."""
+    return line[:1] in ("─", "━", "═") and sum(line.count(c) for c in "─━═") >= 10
+
+
+def _box_rows(sc, cells, plain, cy, tool=None):
+    """Every line of the input box the cursor (row cy, None when hidden) is in.
+    -> ({row: its cells inside the box}, "prompt" | "bar"), or (None, "") when no box is seen.
+      Claude Code  the prompt sign, then lines indented under it, down to the rule below; a long input
+                   scrolls the prompt sign away, then all lines between the two rules.
+      Codex        the prompt sign, then indented lines (blank ones too), down to the blank line over
+                   the status line at the bottom of the screen ("model · directory").
+      OpenCode     the lines with the bar, down to its footer.
+    What cannot be told from the box (no rule, no status line) counts as part of it."""
+    foot, n = _bar_footer(sc, plain), len(plain)
+    bar = _bar_rows(sc, cells, plain, foot) if foot is not None else None
+
+    def sign(i):
+        return re.match(sc["input_re"], plain[i]) if plain[i].strip() else None
+
+    def top(i):                     # a prompt sign in the first column: not a typed "> ..." line
+        return sign(i) if not plain[i][:1].isspace() else None
+
+    def end(p):
+        """First row below the box whose prompt sign is on row p."""
+        for j in range(p + 1, n):
+            if _is_rule(plain[j]) or plain[j][:1] in ("╰", "└"):
+                return j
+        last = max(j for j in range(p, n) if plain[j].strip())
+        k = last
+        while k > p and plain[k].strip():
+            k -= 1
+        if k > p and any(" · " in plain[j] for j in range(k, last + 1)):
+            return k                # the status line at the bottom, with a blank line above it
+        return last + 1
+
+    def prompt_box(p):
+        m = sign(p)
+        framed = plain[p].lstrip()[:1] in ("│", "|")
+        rows = {p: cells[p][m.start("input"):m.end("input")]}
+        for j in range(p + 1, max(p + 1, end(p))):
+            row = cells[j]
+            if framed:              # an old-style box: its frame on both sides is not text
+                ink = [k for k, x in enumerate(row) if x["c"].strip()]
+                edge = {k for k in (ink[:1] + ink[-1:]) if row[k]["c"] in "│|"}
+                row = [x for k, x in enumerate(row) if k not in edge]
+            rows[j] = row
+        return rows
+
+    if bar and (cy in bar or tool == "opencode"):
+        return bar, "bar"
+    if cy is not None and cy < n:
+        if top(cy):
+            return prompt_box(cy), "prompt"
+        up = next((i for i in range(cy - 1, -1, -1) if top(i) or _is_rule(plain[i])), None)
+        if up is not None and top(up) and cy < end(up):
+            return prompt_box(up), "prompt"
+        down = next((i for i in range(cy + 1, n) if _is_rule(plain[i])), None)
+        if up is not None and down is not None and _is_rule(plain[up]) and not _is_rule(plain[cy]) \
+                and any(plain[i].strip() for i in range(up + 1, down)):
+            return {i: cells[i] for i in range(up + 1, down)}, "prompt"     # the sign is scrolled away
+        if sign(cy):
+            return prompt_box(cy), "prompt"
+    low = next((i for i in range(n - 1, -1, -1) if sign(i)), None)     # the cursor is on no box
+    if low is not None:
+        return prompt_box(low), "prompt"
+    if bar:
+        return bar, "bar"
+    if tool in HINT_STYLE and cy is not None and cy < n and plain[cy].strip():
+        return {cy: cells[cy]}, "prompt"        # a cursor in text, but no box recognised: do not paste
+    return None, ""
 
 
 def _bar_footer(sc, plain):
@@ -400,6 +450,19 @@ def _bar_footer(sc, plain):
         if m and re.search(foot, m.group("rest").strip()):
             return i
     return None
+
+
+def _bar_rows(sc, cells, plain, foot):
+    """{row: cells right of the bar} for the bar lines directly above the footer, cut at the box's right
+    edge (the end of the "▀" line under the footer) so that text beside the box is not read."""
+    bars = sc.get("bar_chars") or ()
+    under = [x["col"] for x in cells[foot + 1] if x["c"] == "▀"] if foot + 1 < len(cells) else []
+    rows, i = {}, foot - 1
+    while i >= 0 and plain[i].lstrip()[:1] in bars:
+        k = len(plain[i]) - len(plain[i].lstrip())
+        rows[i] = [x for x in cells[i][k + 1:] if not under or x["col"] <= under[-1]]
+        i -= 1
+    return rows
 
 
 def _bar_muted(footer_raw, ghost_fg=()):
