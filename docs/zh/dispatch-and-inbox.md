@@ -46,7 +46,7 @@ shepherd send A-1118-ab001-parser-cc --file reply-3.md
 shepherd send A-1118-ab001-parser-cc --text "用 tests/data 里的样例，不连线上接口。"
 ```
 
-`send` 先看输入框：里面有字（有人正在敲）就拒（`refused · input box not empty`），什么都不贴、不按；只有一种例外：框里就是这一句（上一次 send 贴进去、回车丢了，`<state_dir>/last_paste.json` 记着它的内容和号），这时不拒、不再贴，补一次回车，照它原来的号核到。框是空的才加抬头 `[发话人 -> 收话人 · #号]` 贴进去，再去会话自己的记录里找这个号；还在输入框里就补按一次回车；仍然没到就退 3（「改走别的通道」），不连按回车或 Esc。每次投递在 `<state_dir>/deliveries.tsv` 记一行。`send -n` 是演练：打印带抬头的全文、目标窗口、输入框现状和要核的号，不贴不按、不记投递。细节见 [`../dispatch.md`](../dispatch.md)。
+`send` 先看输入框：里面有字（有人正在敲）就拒（`refused · input box not empty`），什么都不贴、不按；只有一种例外：框里正好是这一句、没有别的字（上一次 send 贴进去、回车丢了，`<state_dir>/last_paste.json` 记着它的内容和号，也记着工具给它画的 `[Pasted text #N …]`），这时不拒、不再贴，补一次回车，照它原来的号核到；前后多了字、占位的编号不同、只看得见一部分，都照拒。框是空的才加抬头 `[发话人 -> 收话人 · #号]` 贴进去，再去会话自己的记录里找这个号；还在输入框里就补按一次回车；仍然没到就退 3（「改走别的通道」），不连按回车或 Esc。每次投递在 `<state_dir>/deliveries.tsv` 记一行。`send -n` 是演练：打印带抬头的全文、目标窗口、输入框现状和要核的号，不贴不按、不记投递。细节见 [`../dispatch.md`](../dispatch.md)。
 
 对方正忙时话先进它的待发队列：Claude Code 屏上显示「Queued」、会话记录里记一笔排队（opencode 记在 pending 表）。`send` 认出来就算送到，结果写 `queued`（退出码 0）：这一轮做完它会读到，别重发。
 
@@ -101,7 +101,7 @@ shepherd inbox            # 常驻；--once 只扫一轮
 - **要人看的都叫醒。** 标 `!!` 的：状态落在 `inbox.attention_states`（默认 `done`、`waiting`、`stuck`，所以 `status.aliases` 里映射到 `waiting` 的词都算）的状态行、带 `inbox.keywords` 的行、`notify` 行。总务自己的日志不叫醒它自己。
 - **共用日志不串。** 几个在跑的会话写同一份日志时，一行只有带上这个会话的全名或短号（`naming.pattern` 里 `naming.short_group` 那一组，只用 2 个字符以上的；`B2` 不算 `B`）才算它的。`start` 发现日志已是别的会话的会提醒；还是一会话一份最好。
 - **长话存文件。** `send` 超过 `send.max_bytes` 时存进 `send.spill_dir`（默认 `<state_dir>/msgs/<名>_<时刻>.md`），只贴 `send.spill_text`（「请读 <文件>（N 字节，<发话人>）」这一类），照常核到。`--file` 给的就直接指那个文件。`send.spill: false` 则照旧拒绝。
-- **时刻不手写。** `shepherd stamp 完成 · 测试全过` 按 `status.stamp` 的格式打出带真实时刻的状态行（`--log L` 顺便追加进日志；别的时区用 `status.timezone`）；共用日志时用带名字的 `status.stamp_shared`。`shepherd notify "完成，请审"` 以会话名（`start`、`resume` 设的 `$SHEPHERD_NAME`，没有就 `--from`）直接往收件箱写一行标记行。
+- **时刻不手写。** `shepherd stamp 完成 · 测试全过` 按 `status.stamp` 的格式打出带真实时刻的状态行（`--log L` 顺便追加进日志；别的时区用 `status.timezone`）；状态词不在 `status.aliases` 里时照写，同时提醒一行、列出认得的词，加 `--strict` 就拒；共用日志时用带名字的 `status.stamp_shared`。`shepherd notify "完成，请审"` 以会话名（`start`、`resume` 设的 `$SHEPHERD_NAME`，没有就 `--from`）直接往收件箱写一行标记行。
 
 ## 验收交件
 

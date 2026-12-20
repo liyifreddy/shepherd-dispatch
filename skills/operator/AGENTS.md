@@ -167,8 +167,8 @@ you register the name by hand so the inbox lists its log.
 - Many sessions back at once: `shepherd resume A B C … [--send msg.md]` (or `--from-file`): one memory
   gate, waves of `resume.parallel`, each checked, one result table; their old status lines do not come
   back into the inbox. `send` refused with "input box not empty" only when the box holds other text: its
-  own earlier message left there gets an Enter and is verified. The refusal quotes the box line as
-  captured (`\e[...` shown) and how it was read: before you tell anyone "there is unsent text in the
+  own earlier message left there, with nothing typed before or after it, gets an Enter and is verified.
+  The refusal quotes the box line as captured (`\e[...` shown) and how it was read: before you tell anyone "there is unsent text in the
   box", look at that line and the reason - "text after the cursor ... cursor moved back" or "cursor
   is not on the box line" means send could not tell a hint from typing and refused to be safe: look
   at the window yourself; pass the error on as a fact only when the line shows real typing.
@@ -198,7 +198,8 @@ you register the name by hand so the inbox lists its log.
   `shepherd send` (it goes back to running); only a gone window is refused (`shepherd resume <name>`).
   `shepherd reopen <name>` only flips the registry back.
 - `stamp` needs no quotes (`shepherd stamp done · two words --resume X`), and without `--log` uses
-  the log in the registry for `$SHEPHERD_NAME`.
+  the log in the registry for `$SHEPHERD_NAME`. An unknown status word is written with a warning that
+  lists the known ones: stamp again with one of those (`--strict` refuses it instead).
 - `please decide` → forward to whoever owns that decision (the lead named in the card, or the user for
   gate questions). Do not answer it.
 - `please forward: <to> · <what>` → section 5.

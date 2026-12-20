@@ -104,7 +104,8 @@ Was im täglichen Betrieb von Hand vergessen oder falsch gemacht wurde, erledigt
   `--file` wird auf diese Datei verwiesen. `send.spill: false` lehnt stattdessen ab.
 - **Echte Uhrzeiten.** `shepherd stamp done · Tests grün` gibt eine Statuszeile im Format `status.stamp`
   mit der echten Uhrzeit aus (`--log L` hängt sie an; `status.timezone` für eine andere Zone; bei
-  geteiltem Log `status.stamp_shared` mit Namen). `shepherd notify "fertig, bitte prüfen"` schreibt eine
+  geteiltem Log `status.stamp_shared` mit Namen). Ein Wort, das nicht in `status.aliases` steht, wird so
+  geschrieben, mit einer Warnung samt Liste der bekannten Wörter; `--strict` lehnt es ab. `shepherd notify "fertig, bitte prüfen"` schreibt eine
   markierte Zeile unter dem Sitzungsnamen (`$SHEPHERD_NAME`, sonst `--from`) direkt in den Posteingang.
 
 ## Abgaben prüfen
@@ -121,8 +122,10 @@ nach Korrektur · zurück. Korrekturen macht der Autor, nicht der `lead`.
 ## Die eigene Nachricht im Eingabefeld
 
 `send` lehnt ab, wenn im Eingabefeld Text steht (`input box not empty`). Ausnahme: Es ist genau diese
-Nachricht, von einem früheren `send` eingefügt, dessen Enter verloren ging (`<state_dir>/last_paste.json`).
-Dann wird nichts erneut eingefügt: `send` drückt Enter und prüft mit der früheren Id.
+Nachricht und sonst nichts, von einem früheren `send` eingefügt, dessen Enter verloren ging
+(`<state_dir>/last_paste.json`, samt dem Platzhalter `[Pasted text #N …]`, den das Werkzeug dafür zeigt).
+Dann wird nichts erneut eingefügt: `send` drückt Enter und prüft mit der früheren Id. Steht davor oder
+dahinter noch etwas, hat der Platzhalter eine andere Nummer oder ist nur ein Teil zu sehen, wird abgelehnt.
 
 ## Nur ein Wecker
 

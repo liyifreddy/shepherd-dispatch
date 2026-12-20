@@ -433,9 +433,29 @@ class TestStampNotify(D):
         self.assertEqual(self.sh("stamp", "waiting"), 0)          # no note: a dash, still a status line
         self.assertTrue(self.out.strip().endswith("] waiting · -"))
 
-    def test_stamp_refuses_unknown_words_and_bad_formats(self):
-        self.assertEqual(self.sh("stamp", "finished", "·", "x"), 2)
-        self.assertIn("unknown status word", self.err)
+    def test_stamp_unknown_word_is_written_with_a_warning(self):
+        log = os.path.join(self.t, "w.md")
+        self.assertEqual(self.sh("stamp", "finished", "·", "x", "--log", log), 0, self.err)
+        self.assertRegex(self.out, r"^\[status \d\d:\d\d\] finished · x\n$")     # the line alone on stdout
+        with open(log, encoding="utf-8") as f:
+            self.assertEqual(f.read(), self.out)
+        self.assertEqual(self.err.count("\n"), 1, self.err)
+        for s in ("warning: unknown status word 'finished'", "known: running, ", "done", "stuck"):
+            self.assertIn(s, self.err)
+        self.assertEqual(self.sh("stamp", "Done", "·", "x", "--log", log), 0)       # known: no warning
+        self.assertNotIn("warning", self.err)
+
+    def test_stamp_strict_refuses_unknown_words(self):
+        log = os.path.join(self.t, "s.md")
+        for argv in (("--strict", "finished", "·", "x", "--log", log), ("finished", "·", "x", "--log", log, "--strict")):
+            self.assertEqual(self.sh("stamp", *argv), 2)
+            self.assertIn("unknown status word 'finished' (known: running, ", self.err)
+            self.assertEqual(self.out, "")
+            self.assertFalse(os.path.exists(log))
+        self.assertEqual(self.sh("stamp", "--strict", "done", "·", "x", "--log", log), 0, self.err)
+        self.assertRegex(self.out, r"\] done · x\n$")
+
+    def test_stamp_refuses_bad_formats(self):
         self.cfg(status={"stamp": "{word}: {note}"})
         self.assertEqual(self.sh("stamp", "done", "·", "x"), 2)
         self.assertIn("does not read back", self.err)

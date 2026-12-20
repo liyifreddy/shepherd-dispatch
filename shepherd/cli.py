@@ -2203,8 +2203,15 @@ def cmd_name(cfg, a):
     return 0
 
 
+def unknown_word(cfg, word):
+    """What is wrong with a status word the config does not know, or ""."""
+    if config.state_of(cfg, word):
+        return ""
+    return "unknown status word %r (known: %s)" % (" ".join(word.split()), ", ".join(cfg["status"]["aliases"]))
+
+
 def stamp_line(cfg, word, note, name=None):
-    """-> (line, problem or None)."""
+    """-> (line, problem or None). An unknown word is no problem here (cmd_stamp warns)."""
     sc = cfg["status"]
     t = now()
     if sc.get("timezone"):
@@ -2216,8 +2223,6 @@ def stamp_line(cfg, word, note, name=None):
     word = " ".join(word.split())
     if not word:
         return "", "give a status word"
-    if not config.state_of(cfg, word):
-        return "", "unknown status word %r (known: %s)" % (word, ", ".join(sc["aliases"]))
     name = name or os.environ.get("SHEPHERD_NAME") or ""
     tpl = sc.get("stamp") or "[status {time}] {word} · {note}"
     if name and sc.get("stamp_shared"):
@@ -2267,8 +2272,9 @@ def cmd_stamp(cfg, a):
     parts = re.split(r"\s*·\s*", text, 1)
     word, note = parts[0], (parts[1] if len(parts) > 1 else "")
     line, why = stamp_line(cfg, word, note, a.name)
-    if why:
-        err(why)
+    odd = unknown_word(cfg, word) if not why else ""
+    if why or (odd and a.strict):
+        err(why or odd + "; nothing written (--strict)")
         return 2
     log = a.log
     if not log:
@@ -2286,6 +2292,8 @@ def cmd_stamp(cfg, a):
             err("cannot write %s: %s" % (p, e))
             return 1
     print(line)
+    if odd:
+        print("warning: %s; written as it is, but status and inbox do not read it as a state" % odd, file=sys.stderr)
     return 0
 
 
@@ -2393,6 +2401,8 @@ def parser():
     s.add_argument("text", nargs="+", help="WORD [· NOTE]")
     s.add_argument("--log", help="also append the line to this log")
     s.add_argument("--name", help="session name (default $SHEPHERD_NAME)")
+    s.add_argument("--strict", action="store_true", help="refuse (exit 2, nothing written) a word that is not in "
+                                                         "status.aliases, instead of a warning")
     s.set_defaults(fn=cmd_stamp)
 
     s = sub.add_parser("reopen", help="done -> running in the registry (no paste), so send takes it again")
@@ -2527,6 +2537,7 @@ def _free_text(argv):
     needs no quotes. The text goes after "--" to keep argparse off it."""
     argv = list(sys.argv[1:] if argv is None else argv)
     own = {"stamp": ("--log", "--name"), "notify": ("--from",)}
+    flags = {"stamp": ("--strict",)}
     i = 0
     while i < len(argv) and argv[i].startswith("-"):
         i += 2 if argv[i] == "--config" else 1
@@ -2541,7 +2552,7 @@ def _free_text(argv):
             opts += [w, rest[j + 1]]
             j += 2
             continue
-        if any(w.startswith(o + "=") for o in own[argv[i]]):
+        if w in flags.get(argv[i], ()) or any(w.startswith(o + "=") for o in own[argv[i]]):
             opts.append(w)
         elif w != "--":
             text.append(w)

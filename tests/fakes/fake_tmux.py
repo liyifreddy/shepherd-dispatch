@@ -68,7 +68,11 @@ if cmd == "paste-buffer":
     t = opt("-t"); s_, w = t.split(":", 1)
     if w not in st.get(s_, []):
         print("can't find window: %s" % t, file=sys.stderr); sys.exit(1)
-    st.setdefault("_input", {})[t] = st.setdefault("_input", {}).get(t, "") + st["_buf"].pop(opt("-b"))
+    new = st["_buf"].pop(opt("-b"))
+    st.setdefault("_input", {})[t] = st.setdefault("_input", {}).get(t, "") + new
+    if os.environ.get("FAKE_TMUX_PLACEHOLDER"):     # Claude Code draws a paste as "[Pasted text #N +M lines]"
+        k = st.setdefault("_pastes", {}); k[t] = k.get(t, 0) + 1
+        st.setdefault("_shown", {})[t] = "[Pasted text #%d +%d lines]" % (k[t], new.count("\n"))
     save(); sys.exit(0)
 # FAKE_TMUX_RESUME_BOX: a resumed window first shows Claude Code's "resume from summary" choice box
 # (the screen of 2026-12-16): Down / Up move the mark, Enter picks (st["_boxpick"][target] = number).
@@ -123,8 +127,18 @@ if cmd == "send-keys":
             else:
                 c.execute("insert into part values (?,?,?,?,?,?)", ("px", "mx", tr["sid"], ms, ms, json.dumps({"type": "text", "text": text})))
             c.commit()
-        st["_input"][t] = ""
+        # FAKE_TMUX_TYPED_NEXT: someone types this right after the Enter
+        st["_input"][t] = os.environ.get("FAKE_TMUX_TYPED_NEXT", "")
+        st.get("_shown", {}).pop(t, None)
     save(); sys.exit(0)
+
+
+def in_box(t):
+    """What the input box shows: the text, or st["_shown"][target] when the tool draws it otherwise."""
+    return st.get("_shown", {}).get(t) or st.get("_input", {}).get(t, "")
+
+
+
 def fake_cursor(pane):
     """Where a tool would leave its cursor: on the input box line, after what was typed there (dim text
     and the opencode placeholder colour are not typed). -> (x, y) or None."""
@@ -185,7 +199,7 @@ def fake_pane(t):
     if pane is None and os.environ.get("FAKE_TMUX_STYLE") == "opencode":
         return None
     if pane is None:
-        pane = "some output\n> " + st.get("_input", {}).get(t, "")
+        pane = "some output\n> " + in_box(t)
     return pane
 
 
@@ -238,7 +252,7 @@ if cmd == "capture-pane":
             import re as _re
             pane = _re.sub(r"\x1b\[38;2;128;128;128mAsk anything[^\x1b]*", typed.replace("\\", "\\\\"), pane, count=1)
     if pane is None:
-        pane = "some output\n> " + st.get("_input", {}).get(opt("-t"), "")
+        pane = "some output\n> " + in_box(opt("-t"))
     if "-e" not in a:
         import re as _re
         pane = _re.sub(r"\x1b\[[0-9;:]*m", "", pane)

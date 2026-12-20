@@ -247,6 +247,114 @@ class SameInBox(BaseResume):
         self.assertEqual(self.sh("send", "b3", "--text", "half a sentence by hand"), 2)
 
 
+class ResendClaim(BaseResume):
+    """A resend presses Enter only when the box holds the earlier paste and nothing else."""
+    MSG = "please read the new card\nand then start with part one"
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(lambda: [os.environ.pop(k, None) for k in (
+            "FAKE_TMUX_SUBMIT", "FAKE_TMUX_PLACEHOLDER", "FAKE_TMUX_TYPED_NEXT")])
+
+    def state(self):
+        with open(os.environ["FAKE_TMUX_STATE"]) as f:
+            return json.load(f)
+
+    def lost(self, n, placeholder=False):
+        """A send whose Enter was lost. -> what the box shows now."""
+        self.reg(n)
+        os.environ.pop("FAKE_TMUX_PLACEHOLDER", None)
+        if placeholder:
+            os.environ["FAKE_TMUX_PLACEHOLDER"] = "1"
+        os.environ["FAKE_TMUX_SUBMIT"] = "never"
+        self.assertEqual(self.sh("send", n, "--text", self.MSG), 3, self.err)
+        os.environ["FAKE_TMUX_SUBMIT"] = "first"
+        st = self.state()
+        return st["_shown"]["agents:" + n] if placeholder else st["_input"]["agents:" + n]
+
+    def resend(self, n, box):
+        """The box shows `box`; the same message is sent again. -> (exit code, Enters pressed, the delivery)."""
+        st = self.state()
+        st.setdefault("_shown", {})["agents:" + n] = box
+        with open(os.environ["FAKE_TMUX_STATE"], "w") as f:
+            json.dump(st, f)
+        was = st["_enters"]["agents:" + n]
+        code = self.sh("send", n, "--text", self.MSG)
+        return code, self.state()["_enters"]["agents:" + n] - was, self.deliveries()[-1]
+
+    def refused(self, n, box, said):
+        code, enters, d = self.resend(n, box)
+        self.assertEqual((code, enters, d["result"]), (2, 0, "refused"), (box, d))
+        self.assertTrue(d["note"].startswith("input box not empty: "), d)
+        self.assertIn(said, d["note"])                      # the box as it is, for whoever looks
+        self.assertEqual(self.sh("send", "-n", n, "--text", self.MSG), 2)     # the rehearsal says the same
+        self.assertIn("input box not empty", self.out + self.err)
+
+    def test_typed_around_the_message(self):
+        box = self.lost("c1")
+        self.assertIn("\n", box)
+        for typed, said in ((box + " wait, not yet", "wait, not yet"), (box + "\nwait, not yet", "wait, not yet"),
+                            (box + "x", "part onex"), ("no: " + box, "no: "),
+                            (box.split("\n")[0] + " my own words", "my own words"),
+                            (box + "[Pasted text #2 +9 lines]", "#2 +9 lines")):
+            self.refused("c1", typed, said)
+
+    def test_only_a_part_of_the_message(self):
+        box = self.lost("c2")
+        for part in (box.split("\n")[0], box.split("\n")[1], box[:-4]):
+            self.refused("c2", part, part[-8:])
+
+    def test_typed_around_the_placeholder(self):
+        box = self.lost("c3", placeholder=True)
+        self.assertEqual(box, "[Pasted text #1 +2 lines]")
+        for typed, said in ((box + " and more", "and more"), (box + "x", "]x"), (box + "\nand more", "and more"),
+                            ("no: " + box, "no: "), (box + "[Pasted text #2 +2 lines]", "#2 +2 lines")):
+            self.refused("c3", typed, said)
+
+    def test_placeholder_of_someone_elses_paste(self):
+        self.lost("c4", placeholder=True)
+        self.refused("c4", "[Pasted text #2 +2 lines]", "#2 +2 lines")      # same size, another paste
+        self.lost("c5")                                                     # ours was never drawn as one
+        self.refused("c5", "[Pasted text #1 +2 lines]", "#1 +2 lines")
+
+    def test_exactly_ours_gets_enter(self):
+        for n, ph in (("c6", False), ("c7", True)):
+            code, enters, d = self.resend(n, self.lost(n, ph))
+            self.assertEqual((code, enters, d["result"]), (0, 1, "verified"), d)
+            self.assertIn("already in the input box", d["note"])
+
+    def test_placeholder_typed_on_before_it_was_recorded(self):
+        self.reg("x")
+        cfg = config.load()
+        ph = "[Pasted text #1 +2 lines]"
+        for box, ours in ((ph, True), (ph + " hm", False)):
+            dispatch._remember_paste(cfg, "x", "b", "id1", "b", 1, box)
+            self.assertEqual(bool(dispatch._left_in_box(cfg, "x", "b", box)), ours, box)
+
+    def test_no_second_enter_on_what_was_typed_since(self):
+        box = self.lost("c8")
+        os.environ["FAKE_TMUX_TYPED_NEXT"] = "my own words"
+        code, enters, d = self.resend("c8", box)
+        self.assertEqual((code, enters, d["result"]), (0, 1, "verified"), d)
+
+    def test_after_it_arrived_the_same_text_is_not_ours(self):
+        box = self.lost("c9")
+        self.assertEqual(self.resend("c9", box)[0], 0)
+        self.refused("c9", box, "part one")                 # e.g. taken back from the queue to edit it
+
+    def test_wrapped_by_the_box(self):
+        from test_grey_hints import CL, NB, claude_rows
+        self.reg("b")
+        cfg = config.load()
+        text = "[a -> b · #abcd1234]\n请先读任务卡再开工，读完以后列出要改的文件 /a/long/path/file.md"
+        dispatch._remember_paste(cfg, "b", "body", "abcd1234", text, 99)
+        rows = [CL + NB + "[a -> b · #abcd1234]", "  请先读任务卡再开工，读完以后", "  列出要改的文件 /a/long/pa", "  th/file.md"]
+        for more, ours in (("", True), (" ok", False)):
+            screen, cur, tool = claude_rows(rows[:-1] + [rows[-1] + more], 12 + len(more), 3)
+            box = dispatch.input_box_detail(cfg, screen=screen, cursor=cur, tool=tool)["text"]
+            self.assertEqual(bool(dispatch._left_in_box(cfg, "b", "body", box)), ours, box)
+
+
 class OneWaker(BaseResume):
     def setUp(self):
         super().setUp()

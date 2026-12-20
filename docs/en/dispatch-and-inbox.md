@@ -176,7 +176,9 @@ Things people forgot or got wrong by hand in daily use, now done by the tool:
   ("Please read <file> (N bytes, from <sender>)."), verified as usual. With `--file` the file itself
   is pointed at. `send.spill: false` refuses instead.
 - **Real times.** `shepherd stamp done · tests green` prints a status line in the `status.stamp` format
-  with the clock's time (`--log L` also appends it; `status.timezone` for another zone). In a shared log
+  with the clock's time (`--log L` also appends it; `status.timezone` for another zone). A word that is
+  not in `status.aliases` is written as it is, with a warning that lists the known words; `--strict`
+  refuses it (exit 2, nothing written). In a shared log
   it uses `status.stamp_shared`, which carries the name. `shepherd notify "done, please review"` puts a
   marked line straight into the inbox under the session's name (`$SHEPHERD_NAME`, set by `start` and
   `resume`; else `--from`).
@@ -205,9 +207,11 @@ rejected. A failed review gets a fix instruction to the author; the lead does no
 ## Its own message left in the input box
 
 `send` refuses when the target's input box holds text (`input box not empty`): someone may be typing.
-One exception: the box holds this very message, pasted by an earlier `send` whose Enter was lost
-(`<state_dir>/last_paste.json` keeps the last pasted body, its id and lines per target). Then nothing is
-pasted again: `send` presses Enter and verifies by the earlier id (note "already in the input box").
+One exception: the box holds this very message and nothing else, pasted by an earlier `send` whose Enter
+was lost (`<state_dir>/last_paste.json` keeps the last pasted body, its id and lines per target, and the
+`[Pasted text #N …]` placeholder the tool drew for it). Then nothing is pasted again: `send` presses
+Enter and verifies by the earlier id (note "already in the input box"). Words before or after it, another
+placeholder number, or only a part of the message in sight: refused as usual, with the box line quoted.
 
 ## One waker at a time
 

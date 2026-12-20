@@ -567,17 +567,17 @@ def _body_key(body):
     return hashlib.sha256(" ".join(body.split()).encode("utf-8")).hexdigest()[:16]
 
 
-def _remember_paste(cfg, to, body, mid, text, n):
-    """What send pasted last into `to`'s box: its body hash, id and text, so a later send of the same
-    body can tell it is still sitting there (its Enter was lost)."""
-    p = _pastes_path(cfg)
+def _load_pastes(cfg):
     try:
-        with open(p, encoding="utf-8") as fh:
+        with open(_pastes_path(cfg), encoding="utf-8") as fh:
             d = json.load(fh)
     except (OSError, ValueError):
-        d = {}
-    d[to] = {"body": _body_key(body), "id": mid, "bytes": n, "time": time.time(),
-             "lines": [" ".join(l.split()) for l in text.splitlines() if l.strip()][:200]}
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _save_pastes(cfg, d):
+    p = _pastes_path(cfg)
     try:
         tmp = p + ".%d.tmp" % os.getpid()
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -587,20 +587,47 @@ def _remember_paste(cfg, to, body, mid, text, n):
         pass
 
 
+def _squash(text):
+    """Text without whitespace: the box wraps and indents lines, which says nothing about the words."""
+    return "".join(text.split())
+
+
+def _lone_placeholder(cfg, box):
+    """The box shows one paste placeholder ("[Pasted text #3 +9 lines]") and nothing else."""
+    b = " ".join((box or "").split())
+    ph = cfg["send"].get("paste_placeholder_re") or r"^\[Pasted text #\d+"
+    return bool(re.match(ph, b) and re.fullmatch(r"\[[^\[\]]*\]", b))
+
+
+def _remember_paste(cfg, to, body, mid, text, n, box=None):
+    """What send pasted last into `to`'s box: its body hash, id and text, so a later send of the same
+    body can tell it is still sitting there (its Enter was lost). `box`: the box read right after the
+    paste, before Enter; when the tool drew the paste as a placeholder, that one (its number) is ours."""
+    d = _load_pastes(cfg)
+    d[to] = {"body": _body_key(body), "id": mid, "bytes": n, "time": time.time(),
+             "lines": [" ".join(l.split()) for l in text.splitlines() if l.strip()],
+             "placeholder": " ".join(box.split()) if _lone_placeholder(cfg, box) else ""}
+    _save_pastes(cfg, d)
+
+
+def _forget_paste(cfg, to, mid):
+    """The message arrived: the same text in `to`'s box from now on was put there by someone else."""
+    d = _load_pastes(cfg)
+    if mid and (d.get(to) or {}).get("id") == mid:
+        del d[to]
+        _save_pastes(cfg, d)
+
+
 def _left_in_box(cfg, to, body, box):
-    """-> {"id", "bytes"} when the text in `to`'s input box is this same message pasted by an earlier
-    send (same body, and the box shows a line of it or the tool's paste placeholder), else None."""
-    try:
-        with open(_pastes_path(cfg), encoding="utf-8") as fh:
-            last = json.load(fh).get(to)
-    except (OSError, ValueError):
-        return None
+    """-> {"id", "bytes"} when `to`'s input box holds this same message, pasted by an earlier send, and
+    nothing else; else None. The whole box must match: the pasted text from its first to its last
+    word, or the very placeholder the tool drew for it. Anything typed or pasted before or after it,
+    another placeholder, or only a part of the text in sight is not ours to submit."""
+    last = _load_pastes(cfg).get(to)
     if not last or last.get("body") != _body_key(body):
         return None
-    b = " ".join(box.split())
-    ph = cfg["send"].get("paste_placeholder_re") or r"^\[Pasted text #\d+"
-    if b in last.get("lines", []) or (last.get("id") and last["id"] in b) or re.search(ph, b) \
-            or any(b and l.startswith(b) for l in last.get("lines", [])):
+    b = _squash(box)
+    if b and b in (_squash("".join(last.get("lines", []))), _squash(last.get("placeholder") or "")):
         return last
     return None
 
@@ -651,6 +678,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     src_body = body
 
     def done(ok, result, mid="", note="", nbytes=0):
+        if result in ("verified", "queued"):
+            _forget_paste(cfg, to, mid)
         if ok and was_done and mark_reopened(cfg, to, sender):
             note = "done -> running" + ("; " + note if note else "")
         if spilled:
@@ -672,8 +701,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     if box and resume_choice(cfg, r["window"]):
         return done(False, "refused", note=CHOICE_BOX)
     if box:
-        # this very message, left in the box by an earlier send whose Enter got lost: press Enter
-        # and verify it, instead of refusing; anything else in the box is someone's typing
+        # this very message and nothing else, left in the box by an earlier send whose Enter got lost:
+        # press Enter and verify it, instead of refusing; anything else in the box is someone's typing
         left = _left_in_box(cfg, to, body, box)
         if left is None:
             return done(False, "refused", note=box_refusal(det))
@@ -682,7 +711,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         extra = "already in the input box (an earlier send); pressed Enter"
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
         _sleep(sc["enter_delay"])
-        if input_box(cfg, r["window"], r["tool"]):
+        box = input_box(cfg, r["window"], r["tool"])
+        if box and _left_in_box(cfg, to, body, box):        # still ours alone, not typed since
             _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
             extra += " twice"
         ad = adapters.get(cfg, r["tool"])
@@ -719,8 +749,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         os.remove(tmp)
     if p.returncode != 0:
         return done(False, "failed", mid, "tmux: " + p.stderr.strip()[:120], n)
-    _remember_paste(cfg, to, src_body, mid, text, n)
     _sleep(sc["enter_delay"])
+    _remember_paste(cfg, to, src_body, mid, text, n, input_box(cfg, r["window"], r["tool"]))
     _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
     extra = ""
     _sleep(sc["enter_delay"])

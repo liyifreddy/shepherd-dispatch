@@ -21,6 +21,15 @@
 - `send.ghost_sgr` is empty by default; colours listed there count as hints only after the cursor.
 - A refusal says what was in the box: `input box not empty: "<text>" · line: <the captured line, ESC
   shown as \e> · <how it was read>`, in the output and in deliveries.tsv. New `dispatch.input_box_detail`.
+- Sending the same message again presses Enter on an earlier paste only when the box holds that message
+  and nothing else: its whole text, or the `[Pasted text #N …]` placeholder seen right after that paste.
+  Before, its id, one of its lines or any placeholder was enough, so words typed after it, or someone's
+  own paste, were submitted with it. The second Enter of a resend follows the same rule, and once a
+  message has arrived its text in the box no longer counts as `send`'s own.
+
+### Changed
+- `stamp` writes a status word that is not in `status.aliases` as it is and prints a warning with the
+  known words (before: refused, nothing written). New `stamp --strict` refuses it (exit 2).
 
 ## 0.1.5 (2026-12-16)
 
