@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.6 (2026-12-24)
 
 ### Fixed
 - `send` reads the input box by the cursor (tmux `cursor_x` / `cursor_y`, or a cursor block the
