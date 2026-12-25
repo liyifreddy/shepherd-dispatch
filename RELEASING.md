@@ -12,7 +12,8 @@ Releases go to PyPI through GitHub Actions with a Trusted Publisher (OIDC). No A
    - Repository name: `shepherd-dispatch`
    - Workflow filename: `publish.yml` (no directory)
    - Environment name: `pypi`
-2. On GitHub: Settings → Environments → `pypi` must exist with a required reviewer. Keep the manual approval.
+2. On GitHub: Settings → Environments → `pypi` must exist. It has no manual approval: once the release is
+   created, it publishes automatically.
    The environment name on PyPI must match the workflow exactly.
 
 ## Each release
@@ -22,7 +23,8 @@ Releases go to PyPI through GitHub Actions with a Trusted Publisher (OIDC). No A
 2. Run the local checks below; push to `master` and wait for the `test` workflow to be green on every cell.
 3. Create a GitHub release whose tag is `v<version>` (for example `v0.1.0`). The `publish` workflow runs the
    self-test, builds, runs `twine check`, and fails if the tag does not match the package version.
-4. In the Actions run, click **Review deployments**, check the tag, commit and built files, approve `pypi`.
+4. The `publish` run uploads to PyPI by itself (the `pypi` environment has no manual approval); wait until it
+   is green.
 5. After the upload, install the exact version in a clean virtual environment and run
    `shepherd --version`, `shepherd skill path` and `shepherd doctor`.
 6. If the upload fails, keep `gh run view <id> --log-failed` and check the publisher fields against the
