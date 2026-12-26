@@ -42,7 +42,7 @@ Python ≥ 3.9，只用标准库。交互会话支持 Claude Code 和 OpenCode�
 图里没画、但也有的：
 
 - **第一次起来陪你配好**：第一次 `shepherd op` 先问语言，列出本机找到的 agent 工具，再跟你一起定角色、目录，走一遍试用会话。
-- **手机上也能看**：配置 `operator.remote_control` 打开时，总务起来（和续起）都带 Claude Code 的 Remote Control，用 Claude App 就能看、能回。
+- **手机上也能看**：配置 `operator.remote_control` 打开时，总务起来（和续起）都带 Claude Code 的 Remote Control，用 Claude App 就能看、能回。执行会话也要的话，配 `"start": {"remote_control": true}`（默认关；角色自己写了 `remote_control` 的按角色的）：`start`、`resume`、`up` 开的会话都会打开，弹出要人点的提示在手机上就能点。开了以后，手机的会话列表里会多出这些会话，每个用自己的名字。已经开着的会话要等下次续起，或在它窗口里打 `/remote-control`。Claude Code 第一次会问要不要启用 Remote Control，先在一个会话里答一次。
 - **三层**：每个任务一个你自己的指挥聊天 → 总务 → 执行会话。任务卡、起跑话、执行规矩、交接的模板在
   [`templates/`](templates/)，指挥的做法在 [`playbook/lead.md`](playbook/lead.md)。
 - **起之前先查**：起会话前先查名字、起跑话、日志路径。
@@ -143,7 +143,7 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 | `run` | 无头版；日志没有状态行就再问一次 |
 | `send` | 把话贴进会话窗口，并在它的会话记录里核到；超过 `send.max_bytes` 存成文件、只贴「请读 <文件>」；`-n` 只打印全文、目标窗口和用来核的号，不贴不按 |
 | `stamp` / `notify` | 打一行带真实时刻的状态行（`status.stamp`）/ 会话直接告诉总务：收件箱里一行标记行 |
-| `usage` | 各在跑会话的上下文用量（读会话记录）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
+| `usage` | 各在跑会话的上下文用量（读会话记录），窗口大小用工具自己的数（Claude Code 是它的自动压缩窗口；Codex、OpenCode 读它们自己记的；读不到才用 `usage.context_window`，如 `{"claude-opus-*": 400000}`）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
 | `inbox` | 扫登记表里在跑会话的日志，新状态行和请求进一个收件箱文件。没在跑时下一条 shepherd 命令在后台起一个；`--wake` 这时只等标记行 |
 | `status` / `check` | 状态行读进登记表 / 核一份日志 |
 | `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志；表后再给每个「最近 stamp 进的日志和登记的不一样」的会话打一行，带改登记的命令 `relog <名> <日志>` |

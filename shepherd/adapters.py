@@ -139,6 +139,12 @@ def _short(s, n=100):
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
+def real_model(name):
+    """name, or "" for "<synthetic>": the lines Claude Code writes itself (an API error, a tool call made
+    from code), which say nothing about the model that answers."""
+    return "" if str(name or "").startswith("<") else (name or "")
+
+
 def tail_lines(path, max_bytes):
     """The last max_bytes of a text file as lines (the first, cut one dropped); [] when unreadable."""
     try:
@@ -171,6 +177,13 @@ class Claude(Adapter):
     def projects_dir(self, cwd):
         root = os.path.expanduser(os.environ.get("SHEPHERD_CLAUDE_PROJECTS", "~/.claude/projects"))
         return os.path.join(root, re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd)))
+
+    def home_files(self):
+        """-> (Claude Code's own folder, its state file .claude.json): next to the projects folder when
+        SHEPHERD_CLAUDE_PROJECTS moves that, else ~/.claude and ~/.claude.json."""
+        moved = os.environ.get("SHEPHERD_CLAUDE_PROJECTS")
+        home = os.path.dirname(os.path.abspath(os.path.expanduser(moved or "~/.claude/projects")))
+        return home, os.path.join(home if moved else os.path.dirname(home), ".claude.json")
 
     def _model_args(self, model, effort):
         a = []
@@ -228,7 +241,7 @@ class Claude(Adapter):
                         if not first_line_matches(_text_of(msg.get("content")), first_line):
                             return None      # first user message is someone else's prompt
                         hit, sid = True, o.get("sessionId") or os.path.basename(f)[:-6]
-                    elif hit and o.get("type") == "assistant" and msg.get("model"):
+                    elif hit and o.get("type") == "assistant" and real_model(msg.get("model")):
                         model = msg["model"]
                         break
             if hit:
@@ -712,18 +725,22 @@ class Codex(Adapter):
     def sessions_dir(self):
         return os.path.join(os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex"), "sessions")
 
+    def rollout(self, native_id):
+        """The session's rollout file, or None."""
+        hits = glob.glob(os.path.join(self.sessions_dir(), "**", "rollout-*%s*.jsonl" % native_id),
+                         recursive=True) if native_id else []
+        return max(hits, key=os.path.getmtime) if hits else None
+
     def last_turn(self, cwd, native_id):
         """From codex's rollout file (sessions/YYYY/MM/DD/rollout-...-<id>.jsonl): response_item messages
         with role user / assistant. Codex adds its own user-role context blocks (they start with "<"):
         those are not counted as typed in."""
-        if not native_id:
-            return None
-        hits = glob.glob(os.path.join(self.sessions_dir(), "**", "rollout-*%s*.jsonl" % native_id), recursive=True)
-        if not hits:
+        f = self.rollout(native_id)
+        if not f:
             return None
         human = reply = last = None
         what = ""
-        for line in tail_lines(max(hits, key=os.path.getmtime), TAIL_BYTES):
+        for line in tail_lines(f, TAIL_BYTES):
             try:
                 o = json.loads(line)
             except ValueError:

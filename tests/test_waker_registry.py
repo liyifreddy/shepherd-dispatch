@@ -113,7 +113,7 @@ class Waker(D):
         self.start_op()
         self.sh("ls")
         self.assertTrue(self.out.startswith("没人在等收件箱（"), self.out)
-        self.assertIn("挂 shepherd inbox --wake（run_in_background）", self.out.splitlines()[0])
+        self.assertIn("挂 shepherd inbox --wake（run_in_background；Code Mode", self.out.splitlines()[0])
 
     def test_not_shown_inside_worker(self):
         self.start_op()

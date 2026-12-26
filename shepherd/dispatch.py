@@ -264,6 +264,51 @@ def mark_reopened(cfg, name, sender):
     return False
 
 
+_MISMATCH = re.compile(r"model mismatch: wanted (.*?), saw ([^;]+)")
+
+
+def settle_row(cfg, name):
+    """A message was seen in `name`'s own session: an `unverified` left from its start is out of date.
+    -> running, with the model that answers there. A model that really differs from the wanted one stays
+    unverified, with the model seen now in the note."""
+    r = registry.find(registry.load(cfg), name)
+    if not r or not (r["state"] == "unverified" or r["model"].startswith("<")):
+        return
+    from . import usage
+    m = _MISMATCH.search(r["note"])
+    seen = adapters.real_model(usage.context(cfg, r)[2]) or (adapters.real_model(m.group(2).strip()) if m else "")
+    wanted = m.group(1) if m else ""
+    f = {"model": seen or wanted or adapters.real_model(r["model"])}
+    if wanted and not adapters.get(cfg, r["tool"]).model_matches(wanted, seen):
+        f["note"] = _MISMATCH.sub(lambda _: "model mismatch: wanted %s, saw %s" % (wanted, seen), r["note"], count=1)
+    elif r["state"] == "unverified":
+        f.update(state="running", note="verified by a delivery " + _stamp())
+    registry.update(cfg, name, **f)
+
+
+def find_message(cfg, ad, r, mid, since):
+    """The last look before "not-delivered". -> ("verified" / "queued" / "", note).
+    First the registered session: its messages, then the tool's queue (a message whose second Enter
+    worked on a busy session is only there). Then other sessions of the same name in the same folder,
+    from the registered start (or `since`) on: a session restarted under its name may be registered with the id of the
+    one before. The message id in one of them proves which is live; the registry gets that id."""
+    if ad.transcript_has(r["cwd"], r["native_id"], mid):
+        return "verified", ""
+    if ad.transcript_queued(r["cwd"], r["native_id"], mid):
+        return "queued", "in %s's queue (busy); read when its turn ends" % r["name"]
+    started = adapters._epoch(r.get("started"))
+    first = cfg["prompt"]["first_line"].format(name=r["name"])
+    for h in ad.find_sessions(r["cwd"], first, min(started or since, since)):
+        if h["id"] == r["native_id"]:
+            continue
+        got = "verified" if ad.transcript_has(r["cwd"], h["id"], mid) else \
+            "queued" if ad.transcript_queued(r["cwd"], h["id"], mid) else ""
+        if got:
+            registry.update(cfg, r["name"], native_id=h["id"])
+            return got, "found in session %s; the registry had %s, corrected" % (h["id"], r["native_id"])
+    return "", ""
+
+
 CHOICE_BOX = ("the window shows the 'resume from summary' choice box, not its input box: answer it first "
               "(shepherd resume picks resume.summary_box.choose; by hand: Down, Enter for the full session)")
 
@@ -680,6 +725,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     def done(ok, result, mid="", note="", nbytes=0):
         if result in ("verified", "queued"):
             _forget_paste(cfg, to, mid)
+            settle_row(cfg, to)
         if ok and was_done and mark_reopened(cfg, to, sender):
             note = "done -> running" + ("; " + note if note else "")
         if spilled:
@@ -698,6 +744,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     det = input_box_detail(cfg, r["window"], tool=r["tool"])
     box = None if det is None else det["text"]
     left = None
+    t0 = time.time()
     if box and resume_choice(cfg, r["window"]):
         return done(False, "refused", note=CHOICE_BOX)
     if box:
@@ -725,8 +772,9 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
             _sleep(sc["poll_seconds"])
         if hit is None:
             return done(True, "sent-unverified", mid, extra + "; cannot read %s transcripts" % r["tool"], n)
-        if hit or ad.transcript_queued(r["cwd"], r["native_id"], mid):
-            return done(True, "verified" if hit else "queued", mid, extra, n)
+        got, why = find_message(cfg, ad, r, mid, t0)
+        if got:
+            return done(True, got, mid, extra + ("; " + why if why else ""), n)
         return done(False, "not-delivered", mid, extra + "; still not in the transcript; use another channel", n)
     if sc.get("spill", True) and body.strip() and _too_long(cfg, sender, to, body):
         path, body = _spill(cfg, to, body, sender, src_path)
@@ -775,9 +823,15 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return done(True, "sent-unverified", mid, "cannot read %s transcripts for %s" % (r["tool"], to), n)
     if hit:
         return done(True, "verified", mid, extra, n)
-    # the session is busy: the message waits in the tool's queue and is read when the turn ends
-    if ad.transcript_queued(r["cwd"], r["native_id"], mid):
-        return done(True, "queued", mid, "in %s's queue (busy); read when its turn ends" % to, n)
+
+    def look():
+        got, why = find_message(cfg, ad, r, mid, t0)
+        return got and done(True, got, mid, "; ".join(x for x in (extra, why) if x), n)
+
+    # e.g. the session is busy: the message waits in the tool's queue and is read when the turn ends
+    res = look()
+    if res:
+        return res
     cap = _tmux(cfg, "capture-pane", "-p", "-t", r["window"])
     tail = [l for l in cap.stdout.splitlines() if l.strip()][-sc["pane_lines"]:]
     qre = sc.get("queued_re")
@@ -787,8 +841,11 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return done(False, "not-delivered", mid, "still not in the transcript after a second Enter; use another channel", n)
     if any(mid in l for l in tail):
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
-        if seen():
-            return done(True, "verified", mid, "needed a second Enter", n)
+        extra = "needed a second Enter"
+        seen()
+        res = look()
+        if res:
+            return res
         return done(False, "not-delivered", mid, "still in the input box after a second Enter; use another channel", n)
     return done(False, "not-delivered", mid, "not in transcript nor on screen; use another channel", n)
 

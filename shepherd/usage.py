@@ -2,11 +2,14 @@
 
 Context: the newest usage record in the tool's own transcript (Claude Code jsonl: message.usage of the
 last assistant line; OpenCode: tokens of the last assistant message). If none can be read, tokens are
-estimated from the transcript size and marked "est". The window comes from usage.context_window / usage.windows (by model), then the tool's own
-model list (opencode), else it is unknown and no percentage is shown.
+estimated from the transcript size and marked "est". The window is the one the tool itself works with (own_window);
+if that cannot be read, usage.context_window / usage.windows (by model), else it is unknown and no
+percentage is shown.
 Errors: lines in the session's log matching usage.stuck_keywords (plus status lines in state stuck)
 and usage.sent_back_keywords.
 """
+import fnmatch
+import glob
 import json
 import os
 import re
@@ -17,49 +20,211 @@ from . import adapters, config
 TAIL = 512 * 1024
 
 
-def window_for(cfg, model, tool=""):
+def _model_fits(pat, model):
+    """A model name fits a config pattern: a wildcard for a family ("claude-opus-*", also tried on the
+    part after "provider/") or a regular expression."""
+    if fnmatch.fnmatchcase(model, pat) or fnmatch.fnmatchcase(model.rsplit("/", 1)[-1], pat):
+        return True
+    try:
+        return bool(re.search(pat, model))
+    except re.error:
+        return False
+
+
+def window_for(cfg, model, tool="", r=None, tokens=None):
     """-> (context window in tokens, where it came from); (0, "") when not known.
-    Order: usage.context_window {model regex: tokens} (your override), usage.windows [[regex, tokens]],
-    then the tool's own model list (opencode: limit.context in its models cache), then
-    usage.default_window (0 = unknown; then no percentage is shown, never one against a guess)."""
+    Order: the tool's own number (own_window), usage.context_window {model pattern: tokens},
+    usage.windows [[pattern, tokens]], then usage.default_window (0 = unknown; then no percentage is
+    shown, never one against a guess)."""
     uc = cfg["usage"]
     m = model or ""
+    n, src = own_window(cfg, m, tool, r, tokens)
+    if n:
+        return n, src
     for pat, n in (uc.get("context_window") or {}).items():
-        if re.search(pat, m):
+        if _model_fits(pat, m):
             return int(n), "usage.context_window"
     for pat, n in uc.get("windows") or []:
-        if re.search(pat, m):
+        if _model_fits(pat, m):
             return int(n), "usage.windows"
-    if tool == "opencode" or "/" in m:
-        n = _opencode_limit(cfg, m)
-        if n:
-            return n, "opencode models"
     n = int(uc.get("default_window") or 0)
     return (n, "usage.default_window") if n else (0, "")
 
 
-def _opencode_models(cfg):
-    p = os.path.expanduser((cfg["usage"].get("opencode_models") or "~/.cache/opencode/models.json"))
+def own_window(cfg, model, tool, r=None, tokens=None):
+    """-> (window, source) as the tool itself has it, (0, "") when that cannot be read."""
+    try:
+        ad = adapters.get(cfg, tool) if tool else None
+    except SystemExit:
+        ad = None
+    if hasattr(ad, "projects_dir"):
+        return _claude_window(ad, model, (r or {}).get("cwd") or "", tokens)
+    if hasattr(ad, "rollout"):
+        n = _codex_usage(ad.rollout((r or {}).get("native_id")))[2]
+        return (n, "codex session file") if n else (0, "")
+    if tool == "opencode" or "/" in model:
+        n = _opencode_limit(cfg, model, ad)
+        return (n, "opencode models") if n else (0, "")
+    return 0, ""
+
+
+# ---- Claude Code. Its session file does not hold the window. It is put together from what Claude Code
+# keeps on disk: the model's full window (cache/model-catalog/*.json, runtime.max_input_tokens) and the
+# auto-compact window, where the session is compacted and which its own percentage is of
+# (code.claude.com/docs/en/statusline: used_percentage; .../model-config: context window and auto-compaction).
+
+def _json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _walk(o):
+    """Every dict inside o."""
+    if isinstance(o, dict):
+        yield o
+        for v in o.values():
+            yield from _walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _walk(v)
+
+
+def _size(v, bare_k=False):
+    """500000, "500k", "1M" -> tokens; 0 when it is no usable size (Claude Code takes 100000 and up).
+    bare_k: a bare number under 1000 means thousands, as in `--autocompact 500`."""
+    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*$", str(v if v is not None else ""))
+    if not m:
+        return 0
+    n = float(m.group(1)) * {"": 1000 if bare_k and float(m.group(1)) < 1000 else 1,
+                             "k": 1000, "m": 1000000}[m.group(2).lower()]
+    return int(n) if n >= 100000 else 0
+
+
+def _on(v):
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _claude_window(ad, model, cwd, tokens=None):
+    if not model:
+        return 0, ""
+    home, state = ad.home_files()
+    base = re.sub(r"\[1m\]$", "", model)
+    full = 0
+    for f in sorted(glob.glob(os.path.join(home, "cache", "model-catalog", "*.json")), key=os.path.getmtime,
+                    reverse=True):
+        full = next((int(d["runtime"].get("max_input_tokens") or 0) for d in _walk(_json(f))
+                     if d.get("id") == base and isinstance(d.get("runtime"), dict)), 0)
+        if full:
+            break
+    if not full:
+        return 0, ""
+    # settings files, the one that wins first
+    files = ["/etc/claude-code/managed-settings.json"] + \
+        ([os.path.join(cwd, ".claude", n) for n in ("settings.local.json", "settings.json")] if cwd else []) + \
+        [os.path.join(home, "settings.json")]
+    sets = [_json(f) for f in files]
+
+    def env(k):
+        return next((s["env"][k] for s in sets if isinstance(s.get("env"), dict) and k in s["env"]), os.environ.get(k))
+    if _on(env("CLAUDE_CODE_DISABLE_1M_CONTEXT")):
+        full = min(full, 200000)
+    if _on(env("DISABLE_AUTO_COMPACT")) or any(s.get("autoCompactEnabled") is False for s in sets):
+        return full, "claude model catalog (auto-compact off)"
+    args = [str(x) for x in ad.opts.get("args", [])]
+    flag = next((a.split("=", 1)[1] if "=" in a else (args + [""])[i + 1] for i, a in enumerate(args)
+                 if a.split("=", 1)[0] == "--autocompact"), None)
+    auto = _size(env("CLAUDE_CODE_AUTO_COMPACT_WINDOW")) or _size(flag, bare_k=True)
+    for s in sets:
+        if auto or flag:                       # `--autocompact auto` drops a saved size too
+            break
+        ms = s.get("modelSettings") if isinstance(s.get("modelSettings"), dict) else {}
+        one = ms.get(base) if isinstance(ms.get(base), dict) else {}
+        auto = _size(one.get("autoCompactWindow")) or _size(s.get("autoCompactWindow"))
+    if not auto:
+        # nothing set: the size Claude Code tuned for the model. It keeps a {"windows": {model: tokens}}
+        # table among the feature flags cached in .claude.json; the flag's own name is not relied on
+        auto = next((d["windows"][base] for d in _walk(_json(state)) if isinstance(d.get("windows"), dict)
+                     and isinstance(d["windows"].get(base), int) and d["windows"][base] >= 100000), 0)
+    if not auto and full > 200000:
+        return 0, ""                           # compacted well before the full window, we cannot say where
+    if not auto or auto >= full:
+        return full, "claude model catalog"
+    if tokens and tokens > auto:
+        # e.g. a session resumed past it: Claude Code then uses the full window until it compacts
+        return full, "claude model catalog (past its %dk auto-compact window)" % round(auto / 1000)
+    return auto, "claude auto-compact window"
+
+
+def _codex_usage(path):
+    """-> (tokens or None, model, window) from codex's rollout file: its newest token_count event."""
+    n, model, win = None, "", 0
+    for line in reversed(adapters.tail_lines(path, adapters.TAIL_BYTES) if path else []):
+        if '"token_count"' not in line and '"turn_context"' not in line:
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        p = o.get("payload") if isinstance(o, dict) and isinstance(o.get("payload"), dict) else {}
+        info = p.get("info") if isinstance(p.get("info"), dict) else {}
+        if n is None and p.get("type") == "token_count" and isinstance(info.get("last_token_usage"), dict):
+            n = int(info["last_token_usage"].get("total_tokens") or 0) or None
+            win = int(info.get("model_context_window") or 0)
+        elif not model and o.get("type") == "turn_context":
+            model = p.get("model") or ""
+        if n is not None and model:
+            break
+    return n, model, win
+
+
+def _opencode_models(cfg, ad=None):
+    """opencode's own model list: 2.x keeps it in its database (kv models-dev:catalog), older ones in
+    ~/.cache/opencode/models.json. usage.opencode_models names another file."""
+    own = cfg["usage"].get("opencode_models")
+    db = ad.db_path() if hasattr(ad, "db_path") else ""
+    if not own and db and os.path.isfile(db):
+        if _OC_CACHE.get("db") != db:
+            _OC_CACHE.update(db=db, kv=_opencode_kv(db))
+        if _OC_CACHE["kv"]:
+            return _OC_CACHE["kv"]
+    p = os.path.expanduser(own or "~/.cache/opencode/models.json")
     key = (p, os.path.getmtime(p)) if os.path.isfile(p) else None
     if key is None:
         return {}
     if _OC_CACHE.get("key") != key:
+        _OC_CACHE.update(key=key, data=_json(p))
+    return _OC_CACHE["data"]
+
+
+def _opencode_kv(db):
+    try:
+        c = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
         try:
-            with open(p, encoding="utf-8") as fh:
-                _OC_CACHE.update(key=key, data=json.load(fh))
-        except (OSError, ValueError):
-            _OC_CACHE.update(key=key, data={})
-    return _OC_CACHE["data"] if isinstance(_OC_CACHE.get("data"), dict) else {}
+            if "kv" not in _tables(c):
+                return {}
+            row = c.execute("select value from kv where key = 'models-dev:catalog'").fetchone()
+        finally:
+            c.close()
+        d = json.loads(row[0]) if row else {}
+        body = d.get("body") if isinstance(d, dict) else None
+        d = json.loads(body) if isinstance(body, str) else body
+        return d if isinstance(d, dict) else {}
+    except (sqlite3.Error, ValueError):
+        return {}
 
 
 _OC_CACHE = {}
 
 
-def _opencode_limit(cfg, model):
-    """limit.context of "provider/model" in opencode's models cache; with no exact provider match,
+def _opencode_limit(cfg, model, ad=None):
+    """limit.context of "provider/model" in opencode's model list; with no exact provider match,
     the model id under any provider, only if every provider that lists it says the same."""
     prov, _, mid = model.partition("/") if "/" in model else ("", "", model)
-    data = _opencode_models(cfg)
+    data = _opencode_models(cfg, ad)
 
     def lim(p, i):
         mm = ((data.get(p) or {}).get("models") or {}).get(i) if isinstance(data.get(p), dict) else None
@@ -174,6 +339,12 @@ def context(cfg, r):
             if n:
                 return n, False, model, ""
             return int(os.path.getsize(f) / bpt), True, "", "no usage field; from file size"
+        if hasattr(ad, "rollout"):
+            f = ad.rollout(sid)
+            if not f:
+                return None, False, "", "transcript not found"
+            n, model, _ = _codex_usage(f)
+            return n, False, model, "" if n else "no token count yet"
         if hasattr(ad, "db_path"):
             db = ad.db_path()
             if not os.path.isfile(db):
@@ -214,7 +385,7 @@ def measure(cfg, r):
     uc = cfg["usage"]
     n, est, seen, note = context(cfg, r)
     model = seen or r.get("model") or ""
-    win, src = window_for(cfg, model, r.get("tool", ""))
+    win, src = window_for(cfg, model, r.get("tool", ""), r, n)
     if n is not None and win and n > win and not est:
         # more tokens in use than the window allows: the window is wrong for this model
         note = "; ".join(x for x in (note, "%dk is over the %dk from %s; set usage.context_window for %s"
@@ -232,7 +403,7 @@ def measure(cfg, r):
     if uc.get("errors_warn") and stuck + back >= uc["errors_warn"]:
         level = level or "errors"
         advice = "; ".join(x for x in (advice, uc["advice"]["errors"]) if x)
-    return {"name": r["name"], "tool": r["tool"], "model": model, "tokens": n, "est": est, "window": win,
+    return {"name": r["name"], "tool": r["tool"], "model": model, "tokens": n, "est": est, "window": win, "window_src": src if win else "",
             "pct": pct, "stuck": stuck, "sent_back": back, "level": level, "advice": advice, "note": note}
 
 

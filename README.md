@@ -49,7 +49,12 @@ Also there, though not in the picture:
 - **First run with you**: the first `shepherd op` asks your language, lists the agent tools it finds and
   sets up roles, folders and a trial session together with you.
 - **On your phone**: with `operator.remote_control` the operator starts (and resumes) with Claude Code's
-  Remote Control on, so you can follow and answer it from the Claude app.
+  Remote Control on, so you can follow and answer it from the Claude app. `"start": {"remote_control": true}`
+  does the same for the worker sessions that `start`, `resume` and `up` open (off by default; a role's own
+  `remote_control` wins), so a prompt that waits for a click can be answered from the phone. Each of these
+  sessions then shows up in the app's list under its own name. A session already open gets it at its next
+  resume, or by typing `/remote-control` in its window. Claude Code asks once whether to enable Remote
+  Control: answer that in one session first.
 - **Three layers**: your lead chat per task → the operator → worker sessions. Templates for task cards,
   launch prompts, worker rules and hand-overs are in [`templates/`](templates/); the lead playbook is
   [`playbook/lead.md`](playbook/lead.md).
@@ -161,7 +166,7 @@ section of the config. Install the skill: [`skills/README.md`](skills/README.md)
 | `run` | the same headless; ask once more if the log has no status line |
 | `send` | paste a message into a session's window and check it arrived in its transcript; longer than `send.max_bytes`: stored as a file, only "please read <file>" is pasted; `-n` prints the text, window and id, pastes nothing |
 | `stamp` / `notify` | a status line with the real time (`status.stamp`) / a session tells the operator: one marked inbox line |
-| `usage` | context used per live session (from its transcript), stuck / sent-back counts, hand-over advice at ~80 % / ~90 % |
+| `usage` | context used per live session (from its transcript) against the window the tool itself works with (Claude Code: its auto-compact window; Codex, OpenCode: their own number; else `usage.context_window`, e.g. `{"claude-opus-*": 400000}`), stuck / sent-back counts, hand-over advice at ~80 % / ~90 % |
 | `inbox` | scan the logs of registered live sessions; new status lines and requests go to one inbox file. Started in the background by the next shepherd command when it is not running; `--wake` then only waits for a marked line |
 | `status` / `check` | read status lines into the registry / check one log |
 | `ls` | print the registry (`--md`, `--tsv`, `--all`, `--long`); first a line naming sessions that replied after their log was last written (from their transcripts), so it gets into the log before it is forwarded, committed, handed over or closed; after the table, a line for each session that last stamped into a log other than the registered one, with the `relog <name> <log>` command that re-registers it |

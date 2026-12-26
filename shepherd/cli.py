@@ -392,7 +392,7 @@ def cmd_start(cfg, a):
     if not bad:
         try:
             env, argv = ad.interactive(a.name, role.get("model"), role.get("effort"), text)
-            argv = with_rc(ad, argv, a.name, role.get("remote_control"))
+            argv = with_rc(ad, argv, a.name, session_rc(cfg, a.role, role))
         except NotImplementedError as e:
             bad.append(str(e))
     if bad:
@@ -447,9 +447,10 @@ def cmd_start(cfg, a):
         return 1
     print("started %s in %s:%s; looking for its session file ..." % (a.name, sess, win))
     a.name_out = a.name
+    known = {r["native_id"] for r in registry.load(cfg) if r["native_id"]}
     found, deadline = None, time.time() + a.wait
     while True:
-        found = ad.find_session(a.cwd, first, since)
+        found = new_session(ad, a.cwd, first, since, known)
         if found and found.get("model"):
             break
         asked = None if found else ask_in_window(cfg, "%s:%s" % (sess, win))
@@ -483,6 +484,16 @@ def cmd_start(cfg, a):
         print(handover.fill(cfg["start"].get("started_msg") or "started {name} (card {card})",
                             {"name": a.name, "card": card_of(cfg, a)}))
     return code
+
+
+def new_session(ad, cwd, first, since, known):
+    """find_session, but never one that is registered already: a session closed a moment ago and started
+    again under its name leaves a file with the same first line, still fresh."""
+    hit = ad.find_session(cwd, first, since)
+    if not hit or hit["id"] not in known:
+        return hit
+    return next((h for h in ad.find_sessions(cwd, first, since) if h["id"] not in known
+                 and os.path.abspath(h.get("directory") or cwd) == os.path.abspath(cwd)), None)
 
 
 def card_of(cfg, a):
@@ -871,7 +882,7 @@ def cmd_resume(cfg, a):
                 continue
         try:
             env, argv = ad.resume_interactive(r["name"], r["model"], r["effort"], sid)
-            argv = with_rc(ad, argv, r["name"], cfg["roles"].get(r["role"], {}).get("remote_control"))
+            argv = with_rc(ad, argv, r["name"], session_rc(cfg, r["role"]))
         except NotImplementedError as e:
             cannot.append((r, str(e), ""))
             continue
@@ -1506,6 +1517,15 @@ def op_rc(cfg):
     return bool(cfg["roles"].get(op.get("role"), {}).get("remote_control"))
 
 
+def session_rc(cfg, role_name, role=None):
+    """Remote Control for a session `start` / `resume` opens: its role's own remote_control when set,
+    else start.remote_control; the operator's role follows operator.remote_control."""
+    if role_name == cfg["operator"].get("role"):
+        return op_rc(cfg)
+    own = (cfg["roles"].get(role_name) or role or {}).get("remote_control")
+    return bool(cfg["start"].get("remote_control") if own is None else own)
+
+
 def with_rc(ad, argv, name, on):
     """Put the tool's Remote Control flag right after the binary, before a trailing prompt."""
     if not on or not ad.supports_remote_control:
@@ -1806,9 +1826,7 @@ def cmd_doctor(cfg, a):
         line(bool(found), "%s CLI (%s) for roles: %s" % (t, ad.bin, used),
              None if found else "install it and log in once by hand, or remove the roles that use it")
     op = cfg.get("operator", {})
-    rc_roles = sorted(k for k, r in cfg["roles"].items() if r.get("remote_control"))
-    if op.get("remote_control") and op.get("role") in cfg["roles"]:
-        rc_roles = sorted(set(rc_roles) | {op["role"]})
+    rc_roles = sorted(k for k in cfg["roles"] if session_rc(cfg, k))
     for k in rc_roles:
         t = cfg["roles"][k].get("tool")
         try:
@@ -1837,6 +1855,20 @@ def cmd_doctor(cfg, a):
              % (", ".join(found) if found else "not installed"),
              None if found else ["add to ~/.claude/settings.json (it acts only where $SHEPHERD_ROLE is set; "
                                  "`shepherd op` sets it):", HOOK_SNIPPET])
+    try:
+        unknown, had = [], set()
+        for r in registry.load(cfg):
+            if r["state"] in LIVE:
+                u = usage.measure(cfg, r)
+                if u["tokens"] is not None and u["model"] and u["model"] not in had:
+                    had.add(u["model"])
+                    unknown += [] if u["window"] else [u["model"]]
+    except (OSError, ValueError):
+        unknown = []
+    if unknown:
+        line(None, "context window not known for: %s (`shepherd usage` shows no percentage)" % ", ".join(unknown),
+             'their tool does not say it; set it in the config, a wildcard covers a family: '
+             '"usage": {"context_window": {"%s*": 200000}}' % re.sub(r"[\d.]+.*$", "", unknown[0]))
     try:
         held = old_reserved(cfg)
     except (OSError, ValueError):
@@ -2100,7 +2132,7 @@ def cmd_inbox(cfg, a):
                     late = ""
                 if late:
                     print(late, flush=True)
-                print(cfg["inbox"].get("rearm_line") or "re-arm: shepherd inbox --wake (run_in_background)",
+                print(cfg["inbox"].get("rearm_line") or "re-arm: shepherd inbox --wake (as a background job)",
                       flush=True)
             os.close(lock_fd)
     return _inbox_run(cfg, a)
@@ -2691,7 +2723,7 @@ def _run(a):
         if len(wk) > 1:
             print(handover.fill(cfg["inbox"].get("many_wakers_banner") or
                                 "{n} inbox --wake are waiting (pids {pids}); one is enough: start one more "
-                                "`shepherd inbox --wake` (run_in_background) and it replaces them all",
+                                "`shepherd inbox --wake` in the background and it replaces them all",
                                 {"n": len(wk), "pids": " ".join(map(str, wk))}), flush=True)
     if a.cmd not in NO_AUTOSTART and cfg["inbox"].get("warn_no_waker", True) and cfg.get("_path") \
             and not firstrun.setup_stage(cfg) and not inside_worker(cfg) \

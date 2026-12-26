@@ -51,7 +51,12 @@ Außerdem, nicht im Bild:
   gefundenen Agent-Werkzeuge auf und richtet Rollen, Ordner und eine Probe-Session gemeinsam mit dir ein.
 - **Auf dem Handy**: Mit `operator.remote_control` startet der Operator (auch beim Fortsetzen) mit
   eingeschalteter Remote Control von Claude Code; so kannst du ihn in der Claude-App verfolgen und ihm
-  antworten.
+  antworten. `"start": {"remote_control": true}` macht dasselbe für die Worker-Sessions, die `start`,
+  `resume` und `up` öffnen (Standard: aus; das eigene `remote_control` einer Rolle geht vor): Eine
+  Rückfrage, die auf einen Klick wartet, lässt sich dann am Handy beantworten. Jede dieser Sessions
+  erscheint unter ihrem Namen in der Liste der App. Eine schon offene Session bekommt es beim nächsten
+  Fortsetzen oder mit `/remote-control` in ihrem Fenster. Claude Code fragt einmal, ob Remote Control
+  eingeschaltet werden soll: beantworte das zuerst in einer Session.
 - **Drei Ebenen**: dein Lead-Chat pro Aufgabe → der Operator → ausführende Sessions (Worker). Vorlagen
   für Aufgabenkarten, Start-Prompts, Worker-Regeln und Übergaben liegen in [`templates/`](templates/),
   das Lead-Playbook in [`playbook/lead.md`](playbook/lead.md).
@@ -169,7 +174,7 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 | `run` | dasselbe ohne Oberfläche (headless); fragt einmal nach, wenn das Log keine Statuszeile hat |
 | `send` | fügt eine Nachricht in das Fenster einer Session ein und prüft, ob sie in deren Transkript angekommen ist; länger als `send.max_bytes`: wird als Datei abgelegt, eingefügt wird nur „please read <file>“; `-n` zeigt Text, Fenster und ID, fügt nichts ein |
 | `stamp` / `notify` | eine Statuszeile mit der echten Uhrzeit (`status.stamp`) / eine Session meldet sich beim Operator: eine markierte Zeile im Posteingang |
-| `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
+| `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), gemessen am Fenster, mit dem das Werkzeug selbst arbeitet (Claude Code: sein Auto-Compact-Fenster; Codex, OpenCode: ihre eigene Zahl; sonst `usage.context_window`, z. B. `{"claude-opus-*": 400000}`), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
 | `inbox` | liest die Logs der registrierten laufenden Sessions; neue Statuszeilen und Anfragen landen in einer Posteingangsdatei. Läuft er nicht, startet ihn der nächste shepherd-Befehl im Hintergrund; `--wake` wartet dann nur auf eine markierte Zeile |
 | `status` / `check` | Statuszeilen ins Register lesen / ein Log prüfen |
 | `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`); vorne eine Zeile mit den Sessions, die nach der letzten Änderung ihres Logs noch geantwortet haben (aus ihren Transkripten), damit das ins Log kommt, bevor es weitergeleitet, committet, übergeben oder geschlossen wird; nach der Tabelle je eine Zeile für Sessions, die zuletzt in ein anderes als das eingetragene Log gestempelt haben, mit dem Befehl `relog <name> <log>` zum Umtragen |

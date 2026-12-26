@@ -156,15 +156,18 @@ you register the name by hand so the inbox lists its log.
 
 - The inbox runs once per machine: the first shepherd command starts it in the background if it is not
   running; a second copy is refused.
-- If you are an agent that gets woken when a background job ends (Claude Code `run_in_background`),
-  run `shepherd inbox --wake` as that job (only that way: never with a trailing `&` in a shell, which
-  wakes nobody): it only watches the inbox file and exits as soon as a `done` / `stuck` status or a keyword
+- If you are an agent that gets woken when a background job ends (Claude Code), run
+  `shepherd inbox --wake` as that job: a Bash call with `run_in_background: true`, or, when your only
+  shell is the REPL tool (Code Mode, where `run_in_background` is refused),
+  ``const w = await $`shepherd inbox --wake`.timeout(3000); w.running`` - after 3 s the command moves to
+  the background, `w.running` names its task, and its exit wakes you like any background job. Only these
+  ways, never with a trailing `&` in a shell, which wakes nobody: it only watches the inbox file and exits as soon as a `done` / `stuck` status or a keyword
   line comes in (marked `!!` in the inbox), and the exit wakes you. Never send its output to /dev/null:
   on exit it prints every unread `!!` line (not only the one that woke you), then `unread N`, and
   last the re-arm command.
 - One waker at a time: a new `--wake` replaces the one waiting (the old one ends with "replaced by a
   newer inbox --wake; nothing to do, do not re-arm" - then do nothing). `--wake` only as
-  run_in_background, never with `&`. `ls` saying "N inbox --wake are waiting": start one more, it
+  a background job as above, never with `&`. `ls` saying "N inbox --wake are waiting": start one more, it
   replaces them all.
 - Many sessions back at once: `shepherd resume A B C … [--send msg.md]` (or `--from-file`): one memory
   gate, waves of `resume.parallel`, each checked, one result table; their old status lines do not come

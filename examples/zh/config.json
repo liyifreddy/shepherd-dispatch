@@ -118,7 +118,7 @@
    "可以交"
   ],
   "dead_banner": "收件箱没在跑（{why}），挂：{cmd}",
-  "start_cmd": "后台挂 shepherd inbox --wake（run_in_background）",
+  "start_cmd": "shepherd inbox --wake（总务的后台任务）",
   "autostart_msg": "收件箱没在跑（{why}），已在后台起了一个（pid {pid}）",
   "unread_banner": "收件箱未办 {n} 条：shepherd inbox unread",
   "unread_footer": "未办 {n} 条；办完 `shepherd inbox ack <id …>`（或 --all-before HH:MM）"

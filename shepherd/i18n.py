@@ -97,14 +97,17 @@ PACKS = {
                       "unread_banner": "收件箱未办 {n} 条：shepherd inbox unread",
                       "unread_footer": "未办 {n} 条；办完 `shepherd inbox ack <id …>`（或 --all-before HH:MM）",
                       "alert_banner": "{source} 告警：{text}",
-                      "no_waker_banner": "没人在等收件箱（{why}）：挂 shepherd inbox --wake（run_in_background）",
-                      "rearm_line": "重挂：shepherd inbox --wake（run_in_background）",
+                      "no_waker_banner": "没人在等收件箱（{why}）：挂 shepherd inbox --wake"
+                                         "（run_in_background；Code Mode 里用 $`shepherd inbox --wake`.timeout(3000)）",
+                      "rearm_line": "重挂：shepherd inbox --wake"
+                                    "（run_in_background；Code Mode 里用 $`shepherd inbox --wake`.timeout(3000)）",
                       "waker_replaced_msg": "已换掉原来在等的叫醒器（pid {old}），现在由这个等",
                       "waker_gone_line": "被新起的叫醒器换掉了；不用做什么，别重挂",
                       "not_operator_waker": "你不是总务（{name}），不用挂 inbox --wake；没起叫醒器，别重试",
                       "many_wakers_banner": "叫醒器 {n} 个（pid {pids}）：只该有一个；再起一个 `shepherd inbox --wake`"
-                                            "（run_in_background，不加 &）会把它们都换掉",
-                      "stop_hook_msg": "叫醒器没挂（{why}），先挂 `shepherd inbox --wake`（run_in_background），再歇",
+                                            "（放后台，不加 &）会把它们都换掉",
+                      "stop_hook_msg": "叫醒器没挂（{why}），先挂 `shepherd inbox --wake`（run_in_background；Code Mode 里用 "
+                                       "$`shepherd inbox --wake`.timeout(3000)），再歇",
                       "how_words": {"stopped": "停掉", "killed": "强杀掉", "bypassed": "杀不掉、把锁换名绕开",
                                     "gone": "发现它已不在"},
                       "hung_replaced_msg": "收件箱（pid {old}）卡死了（{why}），已{how}、另起一个（pid {pid}）",
@@ -207,15 +210,18 @@ PACKS = {
                       "unread_footer": "offen {n}; erledigt: shepherd inbox ack <id …> (oder --all-before HH:MM)",
                       "alert_banner": "{source} ALARM: {text}",
                       "no_waker_banner": "NIEMAND WARTET AUF DEN POSTEINGANG ({why}): `shepherd inbox --wake` "
-                                         "starten (run_in_background)",
-                      "rearm_line": "neu starten: shepherd inbox --wake (run_in_background)",
+                                         "starten (run_in_background; im Code Mode: "
+                                         "$`shepherd inbox --wake`.timeout(3000))",
+                      "rearm_line": "neu starten: shepherd inbox --wake (run_in_background; im Code Mode: "
+                                    "$`shepherd inbox --wake`.timeout(3000))",
                       "waker_replaced_msg": "den wartenden Wecker (pid {old}) ersetzt; jetzt wartet dieser",
                       "waker_gone_line": "von einem neueren Wecker ersetzt; nichts zu tun, nicht neu starten",
                       "not_operator_waker": "du bist nicht der Operator ({name}); kein inbox --wake nötig, nichts gestartet",
                       "many_wakers_banner": "{n} Wecker warten (pids {pids}); einer genügt: noch ein "
-                                            "`shepherd inbox --wake` (run_in_background, ohne &) ersetzt alle",
+                                            "`shepherd inbox --wake` (im Hintergrund, ohne &) ersetzt alle",
                       "stop_hook_msg": "Der Wecker läuft nicht ({why}). Erst `shepherd inbox --wake` im Hintergrund "
-                                       "starten (run_in_background), dann aufhören.",
+                                       "starten (run_in_background; im Code Mode: $`shepherd inbox --wake`.timeout(3000)), "
+                                       "dann aufhören.",
                       "how_words": {"stopped": "beendet", "killed": "hart beendet",
                                     "bypassed": "nicht beendbar, Sperren umbenannt", "gone": "schon weg"},
                       "hung_replaced_msg": "Posteingang (pid {old}) hing ({why}); {how}, neuer läuft (pid {pid})",

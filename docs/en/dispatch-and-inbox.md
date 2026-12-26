@@ -144,8 +144,9 @@ Things people forgot or got wrong by hand in daily use, now done by the tool:
 - **`inbox --wake` only watches.** With the resident inbox running, `shepherd inbox --wake` scans
   nothing and writes no heartbeat; it waits for a new marked line in the inbox file and exits. A line
   marked while nobody watched wakes the next `--wake` at once (`<state_dir>/wake_offset.json`).
-  Run it only as a background job the agent is woken by (Claude Code `run_in_background`), never
-  with a trailing `&` in a shell: the exit then wakes nobody.
+  Run it only as a background job the agent is woken by, never with a trailing `&` in a shell: the exit then
+  wakes nobody. In Claude Code: a Bash call with `run_in_background`; in a Code Mode session, which
+  refuses that, ``await $`shepherd inbox --wake`.timeout(3000)`` (moves to the background after 3 s).
 - **The waker is registered.** While `inbox --wake` waits it keeps `<state_dir>/waker.json` (pid, time)
   and removes it when it exits; its last line is the re-arm command (`inbox.rearm_line`). While an operator
   is registered and no waker waits, every shepherd command run outside a worker session prints
@@ -220,4 +221,4 @@ config (the lock holder, `waker.json`'s pid, or one found under /proc, e.g. star
 gets SIGUSR1, prints `inbox.waker_gone_line` ("replaced by a newer inbox --wake; nothing to do, do not
 re-arm") and exits 0; KILL after 5 s. While more than one waits, `ls` and `status` print
 `inbox.many_wakers_banner` ("N inbox --wake are waiting …") first. Run it only as a background job
-(Claude Code `run_in_background`), never with `&`.
+(see above), never with `&`.

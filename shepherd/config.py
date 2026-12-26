@@ -32,7 +32,7 @@ DEFAULTS = {
         "in_tmux": False,
         # remote_control true: `op` starts (and resumes) the operator with the tool's Remote Control
         #   on, named after the operator (claude: --remote-control <name>). Tools without it ignore it.
-        #   A role can set its own "remote_control": true for sessions `start` / `resume` opens.
+        #   For the other sessions: start.remote_control, or a role's own "remote_control".
         "remote_control": False,
         "rc_first_time_msg": "remote control on as {name}; if {tool} asks to enable Remote Control (y/n), answer y once in this terminal",
         "name": "operator-{mmdd}",
@@ -184,6 +184,9 @@ DEFAULTS = {
     #   seen while waiting, `start` stops at once with ask_msg ({dir} {cwd}) and answers nothing.
     "start": {"wait_seconds": 90, "poll_seconds": 3, "started_msg": "started {name} (card {card})",
               "card_format": "{card}", "cwd": "",
+              # true: every session `start` / `resume` / `up` opens has the tool's Remote Control on, under
+              # its own name (a role's own remote_control: true / false wins; the operator has its own key)
+              "remote_control": False,
               "ask_re": [r"(?i)trust (this|the files in this) folder", r"(?i)a project you created or one you trust",
                          r"(?i)do you trust"],
               "ask_msg": "the window is asking whether to trust {dir}: the cwd is probably wrong; "
@@ -346,8 +349,10 @@ DEFAULTS = {
         "watch_timeout": 3,
         # While a marked line from a watch file is unread, ls / status / up / op print this first.
         "alert_banner": "{source} ALERT: {text}",
-        # The waker: the operator's background `inbox --wake` (its exit wakes the operator). It keeps
-        # {state_dir}/waker.json while it waits. warn_no_waker: while an operator is registered and no
+        # The waker: the operator's background `inbox --wake` (its exit wakes the operator). In Claude
+        # Code that is a Bash call with run_in_background; a session in Code Mode (only the REPL tool)
+        # refuses it there, and a command that outlives a short timeout moves to the background instead.
+        # It keeps {state_dir}/waker.json while it waits. warn_no_waker: while an operator is registered and no
         # waker waits, every shepherd command run outside a worker session prints no_waker_banner first.
         # `inbox --wake` ends with rearm_line. stop_hook: `shepherd hook stop` (a Claude Code Stop hook,
         # acts only on the operator: $SHEPHERD_ROLE is operator.role and $SHEPHERD_NAME a registered,
@@ -356,8 +361,9 @@ DEFAULTS = {
         # waker that is just starting and lets go after stop_hook_max_blocks blocks in a row. Any error:
         # it lets go.
         "warn_no_waker": True,
-        "no_waker_banner": "NOBODY WAITS ON THE INBOX ({why}): start `shepherd inbox --wake` (run_in_background)",
-        "rearm_line": "re-arm: shepherd inbox --wake (run_in_background)",
+        "no_waker_banner": "NOBODY WAITS ON THE INBOX ({why}): start `shepherd inbox --wake` "
+                           "(run_in_background; in Code Mode: $`shepherd inbox --wake`.timeout(3000))",
+        "rearm_line": "re-arm: shepherd inbox --wake (run_in_background; in Code Mode: $`shepherd inbox --wake`.timeout(3000))",
         # one waker at a time: a new `inbox --wake` replaces the waiting one (waker_replaced_msg in the
         # new one, waker_gone_line last in the old one); ls / status say many_wakers_banner first when
         # more than one waits ({n} {pids}), e.g. old ones started with `&`.
@@ -366,10 +372,11 @@ DEFAULTS = {
         # `inbox --wake` run in a worker session (not the operator) starts nothing and says this
         "not_operator_waker": "you are not the operator ({name}); no inbox --wake needed, nothing started",
         "many_wakers_banner": "{n} inbox --wake are waiting (pids {pids}); one is enough: start one more "
-                              "`shepherd inbox --wake` (run_in_background, no &) and it replaces them all",
+                              "`shepherd inbox --wake` (as a background job, no &) and it replaces them all",
         "stop_hook": True,
         "stop_hook_msg": "The inbox waker is not running ({why}). Start `shepherd inbox --wake` as a background "
-                         "job (run_in_background) first, then stop.",
+                         "job (run_in_background; in Code Mode: $`shepherd inbox --wake`.timeout(3000)) first, "
+                         "then stop.",
         "stop_hook_wait": 3,
         "stop_hook_max_blocks": 3,
     },
@@ -389,14 +396,18 @@ DEFAULTS = {
     },
     # `shepherd usage`: context use per live session, and error counts from its log.
     "usage": {
-        # Context window per model, in tokens. context_window {model regex: tokens} is checked first
-        # (put your models' real windows here, e.g. {"claude-opus-5": 1000000}); then windows
-        # [[regex, tokens]] (first match wins); then the tool's own list (opencode: limit.context in
-        # opencode_models); then default_window. 0 = unknown: usage shows "unknown window" and no
-        # percentage. A session using more tokens than its window gets the same, with a note.
+        # Context window, in tokens. First the number the tool itself works with: Claude Code's
+        # auto-compact window (where it compacts, what its own percentage is of) or the model's full
+        # window, from its settings and caches; codex: model_context_window in the session file;
+        # opencode: limit.context in its model list (opencode_models: another file to read it from).
+        # Only when that cannot be read: context_window {model pattern: tokens}, a wildcard for a family
+        # ({"claude-opus-*": 400000}) or a regex; then windows [[pattern, tokens]] (first match wins);
+        # then default_window. 0 = unknown: usage shows "unknown window" and no percentage, and
+        # `shepherd doctor` says once per model what to set. A session using more tokens than its
+        # window gets the same, with a note.
         "context_window": {},
         "windows": [[r"\[1m\]|-1m\b", 1000000]],
-        "opencode_models": "~/.cache/opencode/models.json",
+        "opencode_models": "",
         "default_window": 0,
         "warn": 0.80,     # of the real window: write the hand-over page
         "stop": 0.90,     # of the real window: stop taking work, hand over, start fresh

@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `usage` knows the context window of new models without a table of model names: it takes the number the
+  tool itself works with. Claude Code: its auto-compact window (set by you, or the size it tuned for the
+  model), which is what its own percentage is of, or the model's full window where it compacts there; read
+  from its settings and caches. Codex: `model_context_window` in the session file (Codex sessions now show
+  their tokens too). OpenCode: its model list, now also the one 2.x keeps in its database. **Order changed:**
+  `usage.context_window` / `usage.windows` count only when the tool's number cannot be read; they also take a
+  wildcard for a family (`claude-opus-*`). Still unknown: no percentage, and `doctor` says once what to set.
+- The hints to start `inbox --wake` (banners, Stop hook, operator skill, docs) also say how in a Claude Code
+  session in Code Mode, where `run_in_background` is refused: a short timeout moves it to the background.
+- `send` no longer reports `not-delivered` for a message that arrived. After the second Enter it looked only
+  at the messages, not at the queue of a busy session. And a session restarted under its name could be
+  registered with the id of the one closed just before, so the wrong file was checked: `send` now also looks
+  in the other sessions of that name and corrects the registry; `start` never takes an id already registered.
+- `ls` no longer keeps `unverified` / `<synthetic>` for a session that works: a delivery seen in it sets it
+  to running with the model that answers. `<synthetic>` (lines Claude Code writes itself) is never taken for
+  a model, so it no longer makes a start `unverified`. A model that really differs stays `unverified`.
+
+### Added
+- `start.remote_control` (default false): worker sessions opened by `start`, `resume` and `up` have Claude
+  Code's Remote Control on, each under its own name in the Claude app. A role's own `remote_control` wins.
+
 ## 0.1.6 (2026-12-24)
 
 ### Fixed

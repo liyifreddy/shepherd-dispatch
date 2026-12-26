@@ -75,8 +75,9 @@ Was im täglichen Betrieb von Hand vergessen oder falsch gemacht wurde, erledigt
 - **`inbox --wake` beobachtet nur.** Läuft der dauerhafte Posteingang, liest `inbox --wake` keine Logs
   und schreibt keinen Herzschlag; es wartet auf eine neue markierte Zeile in der Posteingangsdatei und
   endet. Eine Zeile, die markiert wurde, während niemand wartete, weckt das nächste `--wake` sofort.
-  Nur als Hintergrundaufgabe starten, die den Agenten weckt (Claude Code `run_in_background`), nie mit
-  `&` in der Shell: dann weckt das Ende niemanden.
+  Nur als Hintergrundaufgabe starten, die den Agenten weckt, nie mit `&` in der Shell: dann weckt das
+  Ende niemanden. In Claude Code: Bash mit `run_in_background`; in einer Code-Mode-Sitzung, die das
+  ablehnt, ``await $`shepherd inbox --wake`.timeout(3000)`` (geht nach 3 s in den Hintergrund).
 - **Der Wecker ist registriert.** Solange `inbox --wake` wartet, hält es `<state_dir>/waker.json` (pid,
   Zeit) und löscht sie beim Beenden; seine letzte Zeile ist der Befehl zum Neustarten (`inbox.rearm_line`).
   Ist ein Operator registriert und wartet kein Wecker, druckt jeder shepherd-Befehl außerhalb einer
@@ -132,4 +133,4 @@ dahinter noch etwas, hat der Platzhalter eine andere Nummer oder ist nur ein Tei
 `shepherd inbox --wake` nimmt zuerst `<state_dir>/waker.lock`. Ein schon wartender Wecker derselben
 Konfiguration bekommt SIGUSR1, schreibt `inbox.waker_gone_line` und endet mit 0 (KILL nach 5 s). Warten
 mehrere, melden `ls` und `status` zuerst `inbox.many_wakers_banner`. Nur als Hintergrundjob
-(`run_in_background`) starten, nie mit `&`.
+(siehe oben) starten, nie mit `&`.
