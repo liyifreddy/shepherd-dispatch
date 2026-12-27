@@ -1,5 +1,5 @@
 """shepherd-dispatch: a ledger and launcher for the AI coding sessions one person runs in tmux."""
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 
 
 def main():

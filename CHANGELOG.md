@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 (2026-12-27)
 
 ### Fixed
 - `usage` knows the context window of new models without a table of model names: it takes the number the
