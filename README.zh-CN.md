@@ -125,8 +125,9 @@ shepherd eod --handover [-n]      # 总务交接：照清单走、生成下一�
 和别的工具不一样的地方：
 
 - **会话名**：Hermes 会自己给会话起标题，第一句话写什么名字都不算数。shepherd 一认到会话就用 `hermes sessions rename` 改成会话名，这样改的标题 Hermes 不会再盖掉。标题不能重复：旧会话占着这个名字时，新的叫「名字 (id 开头几位)」。
-- **它正忙时**，送去的话直接进正在跑的这一轮（Hermes 默认的 `busy_input_mode`）。有时会排队：会话在一轮中间断掉，`resume` 之后 Hermes 先把那一轮做完，这时送去的话排在它屏上的队列里，`send` 报 `queued`，别重发。它在问问题时（审批、选项）`send` 拒发：这时按 Enter 等于替你回答。
-- **两段话挨得很近时**：第二段常常要等第一段引起的那一轮结束，Hermes 才记下来，所以 `send` 可能要等到一分钟。正好在一轮收尾时送到的话，Hermes 可能会丢掉（屏上写「无法确认该调整是否已送达」），这时 `send` 报 `not-delivered`，再送一次。
+- **它正忙时**：Hermes 正在跑一轮，`send` 和 `relay` 就按 Tab 而不是回车，话排进它的队列，这一轮做完再读。`send` 报 `queued`，别重发。要改正在跑的这一轮，用 `send --steer`（全都这样就配 `"send": {"hermes_busy": "steer"}`）：按回车，话直接进这一轮，但正好在一轮收尾时送到的，Hermes 可能会丢掉。它在问问题时（审批、选项）`send` 拒发：这时按 Enter 等于替你回答。
+- **`send` 可能要等到一分钟**：Hermes 有时到正在跑的那一轮结束才把话记下来，`send` 会等。等完报 `not-delivered` 的，再送一次。
+- **会话名后缀**：按工具给会话名加后缀时（`naming.tool_suffix`），Hermes 用 `hm`，和 `cc`、`codex`、`oc-ds` 并列；`examples/zh/config.json` 里都配好了。
 - **它会改自己的技能文件**：Hermes 的「自我改进」在任何会话之后都可能改它自己 `skills` 文件夹里的文件，试验用的会话也算。shepherd 不去管，也不会改回来，隔一阵自己看一眼。
 - **字符**：往 Windows 程序里贴，`→`、`·`、`“ ”`、`✓` 这类符号会丢（各种文字和全角标点不丢）。常见的 `send` 换成 ASCII 写法；有别的符号时整段存成文件，让 Hermes 去读。
 - **路径**：Hermes 看到的是 Windows 路径，所以起跑话末尾会加一段说明 WSL 路径怎么对应（`adapters.hermes.prompt_note`，写 `""` 就不加）。WSL 里面的文件它的文件工具能读不能写；日志放在 `/mnt/<盘符>` 下最省事。

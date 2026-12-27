@@ -606,6 +606,7 @@ HERMES_ROWS = 8         # its box grows to this many lines, then scrolls
 _HERMES_SIGN = re.compile(r"^(?P<state>[^❯>$#›»→]{0,24}?)[❯>$#›»→](?:[ \xa0]|$)")
 
 
+_HERMES_WORKS = re.compile(r"^─+ [⠀-⣿] ")
 _HERMES_TOP = re.compile(r"^─(?:─ [⠀-⣿] |─* .* ─\s*$)")
 
 
@@ -637,7 +638,8 @@ def _hermes_rows(cells, plain, cy):
             return rows, "busy" if status[0] in m.group("state").split() else "prompt"
         top = next((i for i in range(low - 1, -1, -1) if _hermes_top(plain[i])), None)
         if top is not None and 0 < low - top - 1 <= HERMES_ROWS and any(plain[i].strip() for i in range(top + 1, low)):
-            return {i: cells[i] for i in range(top + 1, low)}, "prompt"     # the sign is scrolled away
+            # the sign is scrolled away; what Hermes is doing still stands in the rule
+            return {i: cells[i] for i in range(top + 1, low)}, "busy" if _HERMES_WORKS.match(plain[top]) else "prompt"
     if cy is not None and cy < n and plain[cy].strip():
         return {cy: cells[cy]}, "guess"         # e.g. Hermes has exited and a shell is there: do not paste
     return None, ""
@@ -912,14 +914,26 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
     return out
 
 
-def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path=None):
+def _submit(cfg, r, steer):
+    """Submit what is in the box of r's window. -> the key pressed. Enter, but Tab while Hermes runs a turn: that
+    queues the message for after the turn, where Enter puts it into the turn (`steer`)."""
+    det = input_box_detail(cfg, r["window"], tool=r["tool"]) if r["tool"] == "hermes" and not steer else None
+    key = "Tab" if det and det.get("busy") else "Enter"
+    _tmux(cfg, "send-keys", "-t", r["window"], key)
+    return key
+
+
+def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path=None, steer=None):
     """Deliver `body` to session `to`. -> SendResult. Never raises for delivery problems.
     Longer than send.max_bytes: stored in a file (src_path: that file) and "please read <file>" is sent.
-    Sends to one session go one after the other (send_lock)."""
+    Sends to one session go one after the other (send_lock). steer: into the running turn of a busy Hermes
+    instead of its queue (default: send.hermes_busy)."""
+    if steer is None:
+        steer = cfg["send"].get("hermes_busy") == "steer"
     sender = sender or cfg["send"].get("sender") or "human"
     try:
         with send_lock(cfg, to, _wait_most(cfg, via, cfg["send"].get("lock_wait_seconds"))) as let_go:
-            return _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go)
+            return _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go, steer)
     except registry.LockBusy as e:
         if not e.lock_path.startswith(os.path.join(cfg["state_dir"], "send_locks")):
             raise
@@ -928,7 +942,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return SendResult(False, "refused", "", note)
 
 
-def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go):
+def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go, steer):
     sc = cfg["send"]
     r = registry.find(registry.load(cfg), to)
 
@@ -971,14 +985,18 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go):
             return done(False, "refused", note=box_refusal(det))
     if left is not None:
         mid, n = left["id"], left.get("bytes", 0)
-        extra = "already in the input box (an earlier send); pressed Enter"
-        _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
+        extra = "already in the input box (an earlier send); pressed " + _submit(cfg, r, steer)
         _sleep(sc["enter_delay"])
         box = input_box(cfg, r["window"], r["tool"])        # "" when the tool asks something: no Enter then
         if box and _left_in_box(cfg, to, body, box):        # still ours alone, not typed since
             _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
-            extra += " twice"
+            extra += " twice" if extra.endswith("Enter") else ", then Enter"
+            _sleep(sc["enter_delay"])
+            box = input_box(cfg, r["window"], r["tool"])
         ad = adapters.get(cfg, r["tool"])
+        if r["tool"] == "hermes" and box == "":
+            let_go()
+            return done(*hermes_settle(cfg, ad, r, mid, "", extra, _wait_most(cfg, via, sc.get("turn_wait_seconds"))), n)
         wait = sc["verify_seconds"] if verify_seconds is None else verify_seconds
         deadline = time.time() + wait
         while True:
@@ -1024,13 +1042,16 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go):
                     "the window; clear its line, then shepherd resume %s" % r["name"], n)
     if _asks(cfg, r):                # it opened between the look at the box and now
         return done(False, "not-delivered", mid, "pasted, not submitted: " + ASKS % r["name"], n)
-    _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
+    key = _submit(cfg, r, steer)
     extra = ""
     _sleep(sc["enter_delay"])
     box = input_box(cfg, r["window"], r["tool"])
-    if box:                          # the Enter was lost: the pasted text still sits in the box
+    if box:                          # the key was lost (or the turn ended just before the Tab): the text still sits there
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
-        extra = "needed a second Enter"
+        extra = "needed a second Enter" if key == "Enter" else "still in the box after Tab, pressed Enter as well"
+    elif key == "Tab" and box is not None and not _asks(cfg, r):
+        let_go()                     # queued; no key is pressed any more
+        return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds"))), n)
 
     wait = sc["verify_seconds"] if verify_seconds is None else verify_seconds
 
@@ -1062,9 +1083,11 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go):
     if r["tool"] == "hermes":
         qre = None                   # its own list, whatever the language; not a word somewhere in its output
         det = input_box_detail(cfg, r["window"], tool=r["tool"])
-        if det is not None and not det["text"]:
-            let_go()                 # submitted, no key is pressed any more: the next send may go
-            return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds"))), n)
+        if det is not None and not det.get("asks") and not det.get("guess"):
+            if not det["text"]:
+                let_go()             # submitted, no key is pressed any more: the next send may go
+            return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds")),
+                                       boxed=bool(det["text"])), n)
     if qre and any(mid in l for l in tail) and any(re.search(qre, l) for l in tail):
         return done(True, "queued", mid, "shown as queued in %s's window (busy); read when its turn ends" % to, n)
     if extra:
@@ -1082,11 +1105,13 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go):
     return done(False, "not-delivered", mid, "not in transcript nor on screen; use another channel", n)
 
 
-def hermes_settle(cfg, ad, r, mid, text, extra, wait):
+def hermes_settle(cfg, ad, r, mid, text, extra, wait, boxed=False):
     """What became of a message that left Hermes's box but is not in its record yet. A message that comes in
     while a turn runs is recorded when Hermes takes it, often only as the next turn, or waits in the queue on
     its screen; one that comes in just as the turn ends Hermes may drop ("cannot confirm that it was delivered").
-    So: look until it is found, or no turn runs any more. -> (ok, result, id, note) for done()."""
+    So: look until it is found, or no turn runs any more. boxed: it still shows in the box although the keys were
+    pressed; Hermes's screen can stand still for some seconds and take them later.
+    -> (ok, result, id, note) for done()."""
     def note(s):
         return "; ".join(x for x in (extra, s) if x)
 
@@ -1098,16 +1123,21 @@ def hermes_settle(cfg, ad, r, mid, text, extra, wait):
         q = _hermes_queue(cap.stdout.splitlines(), mid, text)
         if ad.transcript_has(r["cwd"], r["native_id"], mid):        # read after the screen, so never older
             return True, "verified", mid, note("")
+        if q == "hidden" and any(re.match(r"  [^\s❯][^:：]*[:：].*" + re.escape(mid), l) for l in cap.stdout.splitlines()):
+            q = "queued"             # past the third of the list; Hermes's line "  Queued for the next turn: [...]"
         if q == "queued":
             return True, "queued", mid, note("in %s's queue on its screen; read when the running turn ends" % r["name"])
         if q:
             return True, "sent-unverified", mid, note("submitted; %s has a queue on its screen that does not show this "
                                                       "message's id: do not send it again, look there" % r["name"])
-        idle = idle + 1 if det is not None and not det.get("busy") and not det.get("asks") else 0
+        boxed = bool(boxed and det is not None and det["text"] and not det.get("guess"))
+        idle = idle + 1 if det is not None and not boxed and not det.get("busy") and not det.get("asks") else 0
         if idle >= 3:                # not one look between two turns
             return False, "not-delivered", mid, note("not in transcript nor on screen, and no turn is running: Hermes "
                                                      "did not take it (it can drop a message that comes in just as a "
                                                      "turn ends); send it again")
+        if time.time() >= deadline and boxed:
+            return False, "not-delivered", mid, note("still in the input box after %gs; look at the window" % wait)
         if time.time() >= deadline:
             return True, "sent-unverified", mid, note("submitted while a turn runs; Hermes has not recorded it yet: do "
                                                       "not send it again before that turn has ended and it is not there")

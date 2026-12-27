@@ -2055,7 +2055,7 @@ def cmd_send(cfg, a):
         print("----- end -----")
         return 0
     src = os.path.expanduser(wsl_path(a.file)) if a.file else None
-    res = dispatch.send(cfg, a.name, body, sender=a.sender, verify_seconds=a.verify, src_path=src)
+    res = dispatch.send(cfg, a.name, body, sender=a.sender, verify_seconds=a.verify, src_path=src, steer=a.steer)
     print("%s · %s" % (a.name, res))
     if res.result == "refused":
         return 2
@@ -2549,6 +2549,8 @@ def parser():
     g.add_argument("--text")
     s.add_argument("--from", dest="sender", help="sender name in the header (default send.sender)")
     s.add_argument("--verify", type=float, help="seconds to wait for the transcript (default send.verify_seconds)")
+    s.add_argument("--steer", action="store_true", default=None,
+                   help="Hermes only: put the message into the running turn instead of its queue (default send.hermes_busy)")
     s.add_argument("-n", "--dry-run", action="store_true",
                    help="print the full text, target window and the id to verify by; paste nothing, press nothing")
     s.set_defaults(fn=cmd_send)

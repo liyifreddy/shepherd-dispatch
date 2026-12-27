@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+### Changed
+- Hermes: while it runs a turn, `send` and `relay` press Tab instead of Enter, so the message waits in Hermes's queue
+  and is read after the turn (`queued`). Before, it went into the running turn, and Hermes could drop it when that turn was
+  just ending. `send --steer` or `send.hermes_busy: "steer"` puts it into the running turn as before.
+- `examples/zh/config.json`: the name suffix `hm` for Hermes, in `naming.tool_suffix` and `naming.pattern`.
+
 ### Fixed
+- Hermes: a message was reported `not-delivered` when Hermes's screen stood still for some seconds with the text in the
+  box and took the key afterwards; and only `sent-unverified` when it was past the third in the queue it lists.
 - `send`, `relay`, `resume --send` and `resume --nudge` paste only into an input box they see, for every tool.
   Before, a window that was still blank after `resume` (Hermes can take a minute) got the message all the same.
   Now they wait for the box (`send.box_wait_seconds` 30, `send.box_wait_by_tool` hermes 120, a relay at most

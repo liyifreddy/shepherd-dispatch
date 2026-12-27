@@ -409,6 +409,15 @@ class TestSkill(Base):
         self.assertTrue(name.endswith("-" + cfg["naming"]["tool_suffix"][cfg["roles"]["operator"]["tool"]]))
         cli.tmux_names(cfg, name)          # window template fills from the name
 
+    def test_zh_naming_knows_every_tool(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "examples", "zh", "config.json"), encoding="utf-8") as f:
+            naming = json.load(f)["naming"]
+        self.assertEqual(naming["tool_suffix"]["hermes"], "hm")
+        for suffix in naming["tool_suffix"].values():
+            self.assertRegex("甲A-1227-甲001-查资料-" + suffix, naming["pattern"])
+        self.assertNotRegex("甲A-1227-甲001-查资料-xx", naming["pattern"])
+
 
 if __name__ == "__main__":
     unittest.main()

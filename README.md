@@ -153,13 +153,15 @@ What differs from the other tools:
 - **Name.** Hermes titles a session by itself, whatever its first line says. shepherd sets the title with
   `hermes sessions rename` as soon as it has found the session; Hermes does not replace a title set that way.
   Titles are unique: if an older session holds the name, the new one is called `name (start of its id)`.
-- **A busy session** takes a message into the turn that is running (Hermes's default `busy_input_mode`).
-  After `resume` of a session that was cut off in a turn it waits instead: Hermes ends that turn first and shows
-  the message in its queue; `send` then says `queued`, do not send it again. While Hermes asks something (an
+- **A busy session.** While Hermes runs a turn, `send` and `relay` press Tab instead of Enter: the message waits in
+  Hermes's queue and is read after the turn. `send` says `queued`; do not send it again. To change what the running
+  turn does, use `send --steer` (or `"send": {"hermes_busy": "steer"}` for all): Enter puts the message into the turn, but
+  one that comes in just as the turn ends Hermes can drop. While Hermes asks something (an
   approval, a choice), `send` refuses: an Enter would answer it.
-- **Two messages close together.** Hermes often records the second only when the turn started by the first has
-  ended, so `send` may take up to a minute. A message that comes in just as a turn ends Hermes can drop ("cannot
-  confirm that it was delivered"): `send` then says `not-delivered`, send it again.
+- **`send` can take up to a minute.** Hermes sometimes records a message only when the running turn has ended, and
+  `send` waits for that. If it then says `not-delivered`, send it again.
+- **Session names.** With a suffix per tool (`naming.tool_suffix`), `hm` is the one for Hermes, next to `cc`, `codex` and
+  `oc-ds`; `examples/zh/config.json` has them all.
 - **It edits its own skills.** Hermes's self-improvement can change files in its own `skills` folder after any
   session, test sessions included. shepherd does not watch or undo that; look there now and then.
 - **Characters.** A paste into a Windows program loses symbols such as `→`, `·`, `“ ”` or `✓` (letters of any script and

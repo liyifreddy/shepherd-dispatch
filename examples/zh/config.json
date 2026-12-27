@@ -26,11 +26,12 @@
   }
  },
  "naming": {
-  "pattern": "^(?P<code>[^-]+)-(?P<mmdd>\\d{4})-(?P<card>[^-]+)-.+-(?P<suffix>cc|codex|oc-ds|oc-api)$",
+  "pattern": "^(?P<code>[^-]+)-(?P<mmdd>\\d{4})-(?P<card>[^-]+)-.+-(?P<suffix>cc|codex|oc-ds|oc-api|hm)$",
   "tool_suffix": {
    "claude": "cc",
    "opencode": "oc-ds",
-   "codex": "codex"
+   "codex": "codex",
+   "hermes": "hm"
   },
   "make": {
    "template": "{line}{letter}-{mmdd}-{line}{num}-{desc}-{suffix}",

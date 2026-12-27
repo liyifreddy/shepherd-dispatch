@@ -317,6 +317,58 @@ class TestSend(H):
         with mock.patch.object(adapters.Hermes, "transcript_has", lambda *a: time.time() - t0 > 3):
             self.assertEqual(self.after_resume(), (0, "verified"))
 
+    def keys(self):
+        with open(os.environ["FAKE_TMUX_CALLS"]) as f:
+            return [c[-1] for c in map(json.loads, f) if c[0] == "send-keys"]
+
+    def test_tab_while_a_turn_runs_enter_when_idle(self):
+        for shot, key in ((EMPTY["working"], "Tab"), (EMPTY["working, a long command"], "Tab"), (EMPTY["placeholder"], "Enter")):
+            self.live(shot)
+            open(os.environ["FAKE_TMUX_CALLS"], "w").close()
+            self.assertEqual(self.sh("send", "h1", "--text", "hi"), 0, self.err + self.out)
+            self.assertEqual(self.keys(), [key])
+
+    def test_steer_puts_it_into_the_running_turn(self):
+        self.live(EMPTY["working"])
+        self.assertEqual(self.sh("send", "h1", "--text", "hi", "--steer"), 0, self.err + self.out)
+        self.cfg(send=dict(QUICK, hermes_busy="steer"))
+        self.assertEqual(self.sh("send", "h1", "--text", "hi"), 0, self.err + self.out)
+        self.assertEqual(self.keys(), ["Enter", "Enter"])
+
+    def test_a_long_message_hides_the_sign_not_the_turn(self):
+        rows = ["row %d" % i for i in range(8)]
+        for rule, busy in ((LONG, True), (None, None)):
+            shot = screen(rows, 5, 7, rule=rule)
+            d = dispatch.input_box_detail(config.load(), screen=shot[0], cursor=shot[1], tool="hermes")
+            self.assertEqual(d.get("busy"), busy)
+
+    def test_turn_that_ended_before_the_tab_gets_an_enter(self):
+        self.live(EMPTY["working"])
+        with mock.patch.object(dispatch, "input_box", return_value="hi"):
+            self.assertEqual(self.sh("send", "h1", "--text", "hi"), 0, self.err + self.out)
+        self.assertEqual(self.keys(), ["Tab", "Enter"])
+
+    def test_queued_past_the_end_of_the_list(self):
+        head = " 队列 · 4 个排队中 · /queue list · Ctrl+R 折叠"
+        said = "  已排入下一回合：[op -> h1 - #abcd1234]"
+        self.assertEqual(self.after_resume(said, head, " 1. something else", "   +3 个"), (0, "queued"))
+
+    def test_box_that_stands_still_for_a_while(self):
+        # Hermes's screen stops for some seconds with the text in the box; it takes the Enter afterwards
+        self.cfg(send=dict(QUICK, turn_wait_seconds=20))
+        t0 = time.time()
+        typed = BUSY + E + "[0m[op -> h1 - #abcd1234] hi"
+        empty = {"text": "", "raw": "", "reading": ""}
+        with mock.patch.object(adapters.Hermes, "transcript_has", lambda *a: time.time() - t0 > 3), \
+                mock.patch.object(dispatch, "await_box", return_value=(empty, "")):
+            self.assertEqual(self.after_resume(box=typed), (0, "verified"))
+
+    def test_box_that_never_empties(self):
+        self.cfg(send=dict(QUICK, turn_wait_seconds=0.3))
+        with mock.patch.object(dispatch, "await_box", return_value=({"text": "", "raw": "", "reading": ""}, "")):
+            self.assertEqual(self.after_resume(box=BUSY + E + "[0mhi"), (3, "not-delivered"))
+        self.assertIn("still in the input box", self.out)
+
     def test_question_open_nothing_pasted(self):
         self.live(ASKING["approval"])
         self.assertEqual(self.sh("send", "h1", "--text", "hi"), 2)

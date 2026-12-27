@@ -160,13 +160,15 @@ Was anders ist als bei den übrigen Werkzeugen:
 - **Name.** Hermes betitelt eine Session selbst, egal was in der ersten Zeile steht. shepherd setzt den Titel mit
   `hermes sessions rename`, sobald es die Session gefunden hat; einen so gesetzten Titel ersetzt Hermes nicht.
   Titel sind eindeutig: Trägt eine ältere Session den Namen, heißt die neue `Name (Anfang ihrer ID)`.
-- **Eine beschäftigte Session** nimmt eine Nachricht in die laufende Runde auf (Vorgabe `busy_input_mode` von Hermes).
-  Nach `resume` einer mitten in einer Runde abgebrochenen Session wartet sie dagegen: Hermes beendet zuerst diese
-  Runde und zeigt die Nachricht in seiner Warteschlange; `send` meldet dann `queued`, nicht noch einmal senden.
+- **Eine beschäftigte Session.** Während Hermes eine Runde ausführt, drücken `send` und `relay` Tab statt Enter: Die
+  Nachricht wartet in der Warteschlange von Hermes und wird nach der Runde gelesen. `send` meldet `queued`, nicht noch
+  einmal senden. Soll sie die laufende Runde ändern: `send --steer` (für alle: `"send": {"hermes_busy": "steer"}`) schickt
+  sie mit Enter in die Runde; trifft sie genau an deren Ende ein, kann Hermes sie verwerfen.
   Während Hermes etwas fragt (Freigabe, Auswahl), lehnt `send` ab: Ein Enter wäre die Antwort.
-- **Zwei Nachrichten kurz hintereinander.** Die zweite zeichnet Hermes oft erst auf, wenn die von der ersten
-  ausgelöste Runde zu Ende ist; `send` kann deshalb bis zu einer Minute brauchen. Eine Nachricht, die genau am Ende
-  einer Runde eintrifft, kann Hermes verwerfen: `send` meldet dann `not-delivered`, bitte erneut senden.
+- **`send` kann bis zu einer Minute brauchen.** Hermes zeichnet eine Nachricht manchmal erst auf, wenn die laufende
+  Runde zu Ende ist, und `send` wartet darauf. Meldet es dann `not-delivered`, bitte erneut senden.
+- **Namen der Sessions.** Mit einer Endung je Werkzeug (`naming.tool_suffix`) steht `hm` für Hermes, neben `cc`, `codex` und
+  `oc-ds`; `examples/zh/config.json` enthält alle.
 - **Hermes ändert seine eigenen Skills.** Seine Selbstverbesserung kann nach jeder Session, auch nach einer
   Testsession, Dateien in seinem eigenen Ordner `skills` ändern. shepherd überwacht das nicht und macht nichts
   rückgängig; schau dort ab und zu nach.

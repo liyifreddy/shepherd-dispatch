@@ -32,7 +32,8 @@
    `queue-operation` enqueue line or `queued_command` attachment, opencode's `session_pending` /
    `session_inbox`, or the id on screen next to a line matching `send.queued_re` ("Queued") →
    result `queued`, exit 0, no further key pressed.
-   Hermes: a message sent into a running turn may be recorded only when that turn ends. `send` looks until no
+   Hermes: while a turn runs, step 3 presses Tab, not Enter, and the message waits in Hermes's queue (`queued`);
+   `--steer` / `send.hermes_busy: "steer"` press Enter and put it into the turn. A message sent into a running turn may be recorded only when that turn ends. `send` looks until no
    turn runs any more (then `not-delivered`: Hermes can drop a message that comes in just as a turn ends), at most
    `send.turn_wait_seconds` (60; then `sent-unverified`, exit 0).
 6. Otherwise looks at the last `send.pane_lines` non-empty lines of the pane. If the id is

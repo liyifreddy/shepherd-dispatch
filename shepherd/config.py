@@ -259,6 +259,10 @@ DEFAULTS = {
         # Hermes writes a message sent into a running turn into its record only when it takes it, often at the
         # end of that turn: how long send looks for it before it says sent-unverified.
         "turn_wait_seconds": 60,
+        # A message for a Hermes that runs a turn: "queue" (Tab: it waits in Hermes's queue and is read after the
+        # turn) or "steer" (Enter: into the running turn; Hermes can drop it when the turn is just ending).
+        # `send --steer` does the latter for one message.
+        "hermes_busy": "queue",
         # Before pasting, the last pane line matching this is read as the input box; if its
         # "input" group is not empty (someone typed there), send refuses and presses nothing.
         "input_re": r"^\s*[│|]?\s*[>❯›]\s?(?P<input>.*?)\s*[│|]?\s*$",
