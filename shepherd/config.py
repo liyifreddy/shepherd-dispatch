@@ -259,7 +259,7 @@ DEFAULTS = {
         "bar_footer_re": r"^\S+ · \S",
         # The box is read by the cursor: text before it was typed; text after it is a hint only when
         # drawn as the tool draws hints (Claude Code, Codex: dim; OpenCode: its placeholder in the
-        # footer's muted colour). Anything unclear is refused. Optional override, empty by default:
+        # footer's muted colour; Hermes: italic, in one colour). Anything unclear is refused. Optional override, empty by default:
         # foreground codes (e.g. "38;5;246") whose text after the cursor also counts as a hint.
         "ghost_sgr": [],
     },
@@ -399,12 +399,14 @@ DEFAULTS = {
         # Context window, in tokens. First the number the tool itself works with: Claude Code's
         # auto-compact window (where it compacts, what its own percentage is of) or the model's full
         # window, from its settings and caches; codex: model_context_window in the session file;
-        # opencode: limit.context in its model list (opencode_models: another file to read it from).
+        # opencode: limit.context in its model list (opencode_models: another file to read it from);
+        # hermes: context_length in its session export.
         # Only when that cannot be read: context_window {model pattern: tokens}, a wildcard for a family
         # ({"claude-opus-*": 400000}) or a regex; then windows [[pattern, tokens]] (first match wins);
         # then default_window. 0 = unknown: usage shows "unknown window" and no percentage, and
-        # `shepherd doctor` says once per model what to set. A session using more tokens than its
-        # window gets the same, with a note.
+        # `shepherd doctor` says once per model what to set. A session using more tokens than the tool's
+        # number: that number is wrong, and a configured one that holds them counts; without one no
+        # percentage, and a note.
         "context_window": {},
         "windows": [[r"\[1m\]|-1m\b", 1000000]],
         "opencode_models": "",
@@ -428,6 +430,10 @@ DEFAULTS = {
         "claude": {"bin": "claude", "args": [], "name_args": []},
         "opencode": {"bin": "opencode", "args": [], "headless_args": ["--standalone"]},
         "codex": {"bin": "codex", "args": []},
+        # bin "": `hermes` on this system, else hermes.exe (Hermes on Windows, started from WSL).
+        # prompt_note: line added to every launch prompt; null = for hermes.exe how WSL paths look from
+        # Windows, "" = none. sessions_timeout: seconds one `hermes sessions` call may take.
+        "hermes": {"bin": "", "args": [], "prompt_note": None, "sessions_timeout": 30},
     },
 }
 

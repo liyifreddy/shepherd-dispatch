@@ -150,6 +150,12 @@ def check_inputs(cfg, a, tool):
         bad.append("no log path: pass --log or write it in the prompt (prompt.log_re)")
     if text:
         text = add_footer(cfg, text, a.name, log, bad)
+        try:
+            note = adapters.get(cfg, tool).prompt_note()
+        except SystemExit:
+            note = ""
+        if note and note not in text:
+            text = text.rstrip("\n") + "\n\n" + note + "\n"
     a.filled = text is not None and text != orig
     if not os.path.isdir(a.cwd):
         bad.append("working directory not found: %s" % a.cwd)
@@ -477,6 +483,7 @@ def cmd_start(cfg, a):
         note, code = "model mismatch: wanted %s, saw %s" % (role.get("model"), found["model"]), 3
     registry.update(cfg, a.name, native_id=found["id"], state="running" if code == 0 else "unverified",
                     model=found.get("model") or role.get("model", ""), note=note)
+    name_in_tool(ad, a.cwd, found["id"], a.name)
     print("%s · id %s · model %s · %s" % (a.name, found["id"], found.get("model") or "?", note))
     if code:
         err(note)
@@ -484,6 +491,13 @@ def cmd_start(cfg, a):
         print(handover.fill(cfg["start"].get("started_msg") or "started {name} (card {card})",
                             {"name": a.name, "card": card_of(cfg, a)}))
     return code
+
+
+def name_in_tool(ad, cwd, sid, name):
+    """The session's name in the tool's own session list = its shepherd name; a failure is only said."""
+    why = ad.name_session(cwd, sid, name)
+    if why:
+        print("warning: %s is not named so in %s's own session list: %s" % (name, ad.name, why), file=sys.stderr)
 
 
 def new_session(ad, cwd, first, since, known):
@@ -1192,6 +1206,7 @@ def cmd_backfill(cfg, a):
                 x["state"] = "running"
             x["note"] = (x["note"] + "; " if x["note"] else "") + "native id %s %s" % (
                 ("backfilled" if not old else "replaced %s ->" % old), stamp())
+        name_in_tool(ad, r["cwd"], h["id"], r["name"])
     print("%s: %d found, %d not found%s" % ("dry run" if a.dry_run else "backfill", found, missing,
                                            "; nothing written" if a.dry_run else ""))
     return 0 if not missing else 3
@@ -1964,7 +1979,13 @@ def cmd_run(cfg, a):
         f.write(a.name)
     try:
         stem = "%s_%s" % (now().strftime("%Y%m%d-%H%M%S"), re.sub(r"[^\w.-]", "_", a.name))
+        t0 = time.time()
         r = run_once(a, ad, role, None, text, stem + "_start", runs)
+        if not r["sid"] and ad.headless_id_from_store:
+            hit = ad.find_session(a.cwd, cfg["prompt"]["first_line"].format(name=a.name), t0)
+            if hit:
+                r["sid"] = hit["id"]
+                name_in_tool(ad, a.cwd, hit["id"], a.name)
         if r["sid"]:
             registry.update(cfg, a.name, native_id=r["sid"])
         steps = ["start exit %d %ds" % (r["rc"], r["secs"])]

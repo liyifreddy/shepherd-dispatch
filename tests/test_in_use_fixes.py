@@ -85,6 +85,34 @@ class TestWindow(W):
         self.catalog(full=200000, auto=0)
         self.assertEqual(self.win(), 200000)                     # compacts at its full window
 
+    def test_a_window_that_is_no_number_is_not_read(self):
+        for bad in ("1M", "", {"value": 1000000}, [1000000], True, None, -5, float("nan"), float("inf")):
+            self.catalog(full=bad)
+            self.assertEqual(self.win(), 0, repr(bad))
+            self.assertEqual(self.win(usage={"context_window": {"claude-opus-*": "350k"}}), 350000, repr(bad))
+        self.put("cache/model-catalog/b-older.json", {"models": [{"id": M, "runtime": {"max_input_tokens": 1000000}}]})
+        os.utime(os.path.join(self.t, "cache/model-catalog/b-older.json"), (1, 1))
+        self.assertEqual(self.win(), 400000)                     # the next file that has one
+
+    def test_bad_window_or_tokens_never_stop_usage_and_doctor(self):
+        self.reg("a")
+        self.answer("sid-a")
+        for bad in ("1M", {"value": 1}):
+            self.catalog(full=bad)
+            self.assertEqual(self.sh("usage"), 0, self.err)
+            self.assertIn("unknown window", self.out)
+            self.sh("doctor")
+            self.assertIn("context window not known for: %s " % M, self.out)
+        self.line("sid-a", "assistant", model=M, usage={"input_tokens": "many", "output_tokens": {"n": 1}})
+        self.assertEqual(self.sh("usage"), 0, self.err)
+
+    def test_over_the_tools_number_the_config_counts(self):
+        self.catalog(full=200000, auto=0)
+        self.assertEqual(self.win(tokens=250000), 200000)        # nothing configured: reported as over it
+        for n, want in ((180000, 200000), (240000, 200000), (500000, 500000)):
+            self.assertEqual(self.win(tokens=250000, usage={"context_window": {"claude-opus-*": n}}), want)
+        self.assertEqual(self.win(tokens=150000, usage={"context_window": {"claude-opus-*": 500000}}), 200000)
+
     def test_the_tools_number_comes_before_the_config(self):
         self.catalog()
         self.assertEqual(self.win(usage={"context_window": {"claude-opus-*": 200000}}), 400000)

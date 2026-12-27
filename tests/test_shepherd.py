@@ -34,6 +34,8 @@ class Base(unittest.TestCase):
                 f.write('#!/bin/sh\nexec %s %s %s "$@"\n' % (sys.executable, os.path.join(FAKES, "fake_agent.py"), tool))
             os.chmod(p, 0o755)
             os.environ["SHEPHERD_BIN_" + tool.upper()] = p
+        # never the real one a machine may have; test_hermes.py writes a fake there
+        os.environ["SHEPHERD_BIN_HERMES"] = os.path.join(bins, "hermes.exe")
         tm = os.path.join(bins, "tmux")
         with open(tm, "w") as f:
             f.write('#!/bin/sh\nexec %s %s "$@"\n' % (sys.executable, os.path.join(FAKES, "fake_tmux.py")))

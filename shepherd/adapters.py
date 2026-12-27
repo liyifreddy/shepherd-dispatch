@@ -2,7 +2,7 @@
 where the tool keeps its session files, and how to read back the native session id
 and the model that actually answered.
 
-Claude Code and OpenCode are implemented; Codex is headless-only. Other tools plug in
+Claude Code, OpenCode and Hermes Agent are implemented; Codex is headless-only. Other tools plug in
 through config: "adapters": {"mytool": {"class": "my_pkg.my_mod:MyAdapter", ...}}.
 """
 import datetime
@@ -11,7 +11,11 @@ import importlib
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
+import time
+import unicodedata
 
 
 class Adapter:
@@ -74,6 +78,30 @@ class Adapter:
          "reply": epoch of the last answer given after it or None,
          "last": epoch of the newest entry or None, "what": that entry in a few words}."""
         return None
+
+    def name_session(self, cwd, native_id, name):
+        """Give the stored session `name` in the tool's own session list, with the tool's own command.
+        -> "" when it carries the name (or the tool names it at the start, or has no names), else why not."""
+        return ""
+
+    def prompt_note(self):
+        """Something every launch prompt for this tool must say (e.g. how paths look to it), or ""."""
+        return ""
+
+    def paste_text(self, text):
+        """text as it can be pasted into this tool's window."""
+        return text
+
+    def paste_loses(self, text):
+        """The characters of text that would not arrive when pasted, even after paste_text; "" if none."""
+        return ""
+
+    def show_path(self, path):
+        """A local path as this tool can open it."""
+        return path
+
+    # headless output carries no session id: `run` looks it up with find_session afterwards
+    headless_id_from_store = False
 
     def where_to_look(self, cwd, first_line):
         """One line: where a human finds this tool's session id by hand."""
@@ -143,6 +171,15 @@ def real_model(name):
     """name, or "" for "<synthetic>": the lines Claude Code writes itself (an API error, a tool call made
     from code), which say nothing about the model that answers."""
     return "" if str(name or "").startswith("<") else (name or "")
+
+
+def number(v):
+    """v as a whole number of tokens, or 0 when it is none (text, a dict, true, nan, negative)."""
+    if isinstance(v, str) and re.match(r"^\s*[0-9]{1,15}\s*$", v):
+        v = int(v)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e15:
+        return 0
+    return int(v)
 
 
 def tail_lines(path, max_bytes):
@@ -761,7 +798,232 @@ class Codex(Adapter):
         return {"human": human, "reply": reply, "last": last, "what": what}
 
 
-BUILTIN = {"claude": Claude, "opencode": OpenCode, "codex": Codex}
+class Hermes(Adapter):
+    """Hermes Agent (Nous Research), its classic prompt (`hermes chat --cli`). Everything stored is read and
+    named through Hermes's own command (`hermes sessions list / export / rename`), never from its database:
+    with Hermes on Windows and shepherd in WSL the two would open one live SQLite file from two systems."""
+    name = "hermes"
+    headless_id_from_store = True
+    LIST = 20                       # how many of the newest sessions find_sessions looks at
+    _firsts = {}                    # (bin, id) -> (first message, its epoch, epoch of the last one seen)
+    _full = {}                      # (bin, id) -> (time read, export); reused for a few seconds
+
+    def __init__(self, opts):
+        super().__init__(opts)
+        if not self.bin:            # default: Hermes on this system, else the Windows one, seen from WSL
+            own = shutil.which("hermes")
+            win = shutil.which("hermes.exe")
+            self.bin = "hermes" if own and not own.startswith("/mnt/") or not win else "hermes.exe"
+        self.windows = self.bin.lower().endswith(".exe")
+
+    # --- starting
+    def _model_args(self, model, effort):
+        return (["-m", model] if model else []) + (["--reasoning", effort] if effort else [])
+
+    def _fits(self, text):
+        # Windows takes at most 32767 characters of command line
+        if self.windows and len(text) + text.count('"') > 30000:
+            raise NotImplementedError("hermes: the prompt has %d characters, too long for a Windows command "
+                                      "line; put the text in a file and name it in a short prompt" % len(text))
+
+    def interactive(self, name, model, effort, prompt):
+        # -q on a terminal is the first message of an interactive session, not a one-shot run
+        self._fits(prompt)
+        return {}, [self.bin, "chat", "--cli"] + self._model_args(model, effort) \
+            + list(self.opts.get("args", [])) + ["-q", prompt]
+
+    def resume_interactive(self, name, model, effort, native_id):
+        # a stored session keeps its model and effort; Hermes refuses to resume with -m
+        return {}, [self.bin, "chat", "--cli", "--resume", native_id] + list(self.opts.get("args", []))
+
+    def headless(self, name, model, effort, message, cwd, native_id=None, extra=None):
+        # -z prints the last answer only and approves every command by itself
+        self._fits(message)
+        return [self.bin, "-z", message] \
+            + (["--resume", native_id] if native_id else self._model_args(model, effort)) + list(self.opts.get("args", []))
+
+    def prompt_note(self):
+        note = self.opts.get("prompt_note")
+        if note is not None or not self.windows:
+            return note or ""
+        return ("You run on Windows; the paths above are WSL paths. /mnt/c/x is C:\\x (each drive likewise), any "
+                "other /x/y is %sx\\y, which your file tools can read but not write. Write there, and run shepherd, "
+                "through WSL: wsl.exe -e bash -lc '<command>'. shepherd does not know who calls it from there: "
+                "give --from <your session name> to notify, --name <it> --log <your log> to stamp." % self.show_path("/"))
+
+    # --- pasting. What tmux pastes reaches a Windows program as key presses; symbols and punctuation outside
+    # ASCII (a middle dot, arrows, dashes, curly quotes, emoji) get lost there. Letters of any script and
+    # full-width characters arrive.
+    ASCII = {"·": "-", "•": "-", "→": "->", "←": "<-", "—": "--", "–": "-", "…": "...", "“": '"', "”": '"',
+             "„": '"', "‘": "'", "’": "'", "\xa0": " ", "×": "x", "≤": "<=", "≥": ">=", "≠": "!=", "±": "+/-"}
+
+    def paste_text(self, text):
+        return "".join(self.ASCII.get(c, c) for c in text) if self.windows else text
+
+    def paste_loses(self, text):
+        if not self.windows:
+            return ""
+
+        def arrives(c):
+            return c < "\x7f" or ord(c) < 0x10000 and (
+                unicodedata.category(c)[0] == "L" or unicodedata.east_asian_width(c) in ("W", "F"))
+        return "".join(sorted({c for c in self.paste_text(text) if not arrives(c)}))
+
+    def show_path(self, path):
+        if not self.windows:
+            return path
+        try:
+            p = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return path
+        return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else path
+
+    # --- stored sessions
+    def _sessions(self, *args):
+        """`hermes sessions ...` -> (exit code, output), (None, "") when it could not be run."""
+        try:
+            p = subprocess.run([self.bin, "sessions"] + list(args), stdin=subprocess.DEVNULL, capture_output=True,
+                               timeout=float(self.opts.get("sessions_timeout") or 30))
+        except (OSError, subprocess.SubprocessError):
+            return None, ""
+        return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
+
+    @staticmethod
+    def _json_lines(out):
+        rows = []
+        for line in out.split("\n"):
+            if line.startswith("{"):
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    pass
+        return [r for r in rows if isinstance(r, dict)]
+
+    def _typed(self, native_id):
+        """The session's user messages, oldest first; None when they cannot be read, False when Hermes has
+        no such session."""
+        if not native_id:
+            return False
+        rc, out = self._sessions("export", "--session-id", native_id, "--only", "user-prompts", "-")
+        if rc == 0:
+            return self._json_lines(out)
+        return False if rc is not None and native_id in out else None
+
+    def export(self, native_id):
+        """The stored session with all its messages, or None. Hermes refuses very long ones."""
+        key = (self.bin, native_id)
+        t, d = self._full.get(key, (0, None))
+        if time.time() - t > 3:
+            rc, out = self._sessions("export", "--session-id", native_id, "-") if native_id else (1, "")
+            d = (self._json_lines(out) or [None])[0] if rc == 0 else None
+            self._full[key] = (time.time(), d)
+        return d
+
+    @staticmethod
+    def _messages(d):
+        return [m for m in (d or {}).get("messages") or [] if isinstance(m, dict)]
+
+    def _model(self, d):
+        """The model of an exported session once it has answered, else ""."""
+        return str(d.get("model") or "") if any(m.get("role") == "assistant" for m in self._messages(d)) else ""
+
+    def find_sessions(self, cwd, first_line, since):
+        rc, out = self._sessions("list", "--all", "--limit", str(self.LIST), "--workspace",
+                                 os.path.basename(os.path.abspath(cwd)))
+        ids, body = [], False
+        for line in out.splitlines() if rc == 0 else []:
+            if line.startswith("─"):
+                body = True
+            elif body and re.search(r"\s\S*\d\S{7,}$", line.rstrip()):
+                ids.append(line.split()[-1])
+        hits, idle = [], 0
+        for sid in ids:             # the list is by last activity, newest first
+            key = (self.bin, sid)
+            if key not in self._firsts:
+                rows = self._typed(sid)
+                if not rows:
+                    continue
+                self._firsts[key] = (str(rows[0].get("text") or ""), _epoch(rows[0].get("created_at")) or 0,
+                                     _epoch(rows[-1].get("created_at")) or 0)
+            text, t, latest = self._firsts[key]
+            if t >= int(since) and first_line_matches(text, first_line):
+                hits.append((t, sid))
+            idle = idle + 1 if latest < int(since) else 0
+            if idle >= 3:           # nothing typed there since: the rest is older still (each look takes a second)
+                break
+        return [{"id": sid, "model": self._model(self.export(sid) or {}), "created": t}
+                for t, sid in sorted(hits, reverse=True)]
+
+    def find_session(self, cwd, first_line, since):
+        return next(iter(self.find_sessions(cwd, first_line, since)), None)
+
+    def session_exists(self, cwd, native_id):
+        rows = self._typed(native_id)
+        return None if rows is None else rows is not False
+
+    def transcript_has(self, cwd, native_id, needle):
+        rows = self._typed(native_id)
+        return None if rows is None else any(needle in str(r.get("text") or "") for r in rows or [])
+
+    def transcript_queued(self, cwd, native_id, needle):
+        return None                 # a message sent to a busy Hermes goes into the running turn, not a queue
+
+    def last_turn(self, cwd, native_id):
+        d = self.export(native_id)
+        if not d:
+            return None
+        human = reply = last = None
+        what = ""
+        for m in self._messages(d):
+            t, role, text = _epoch(m.get("timestamp")), m.get("role"), _text_of(m.get("content"))
+            if t is None:
+                continue
+            if role == "user":
+                if m.get("display_kind"):       # a notice Hermes wrote itself (a background job ended)
+                    continue
+                text = re.sub(r"^\[OUT-OF-BAND USER MESSAGE[^\]]*\]\s*", "", text)
+                human, reply, last, what = t, None, t, "message in: " + _short(text, 80)
+            elif role == "assistant":
+                if human is not None:
+                    reply = t
+                last, what = t, ("text: " + _short(text, 80)) if text.strip() else "assistant step"
+        return {"human": human, "reply": reply, "last": last, "what": what}
+
+    def context(self, native_id):
+        """-> (tokens or None, model, window or 0) as Hermes itself counts them (its status line): the last
+        request plus its answer, and the context length of the model's route."""
+        d = self.export(native_id) or {}
+        mc = d.get("model_config")
+        try:
+            mc = json.loads(mc) if isinstance(mc, str) else mc
+        except ValueError:
+            mc = None
+        mc = mc if isinstance(mc, dict) else {}
+        use = mc.get("_usage_anchor") if isinstance(mc.get("_usage_anchor"), dict) else {}
+        route = mc.get("_context_route") if isinstance(mc.get("_context_route"), dict) else {}
+        n = number(use.get("prompt_tokens"))
+        return (n + number(use.get("completion_tokens"))) if n else None, str(d.get("model") or ""), \
+            number(route.get("context_length"))
+
+    def name_session(self, cwd, native_id, name):
+        """Hermes titles a session by its first messages; a title set with `sessions rename` stays. Titles are
+        unique: when an older session holds the name, this one gets the start of its id added."""
+        out = ""
+        short = re.sub(r"^local-", "", native_id)[:8]
+        for title in (name, "%s (%s)" % (name, short)):
+            rc, out = self._sessions("rename", native_id, title)
+            if rc == 0:
+                return ""
+        return "hermes sessions rename failed: %s" % (_short(out) or "no answer from %s" % self.bin)
+
+    def model_matches(self, wanted, seen):
+        return super().model_matches(wanted, seen) or super().model_matches((wanted or "").rsplit("/", 1)[-1], seen)
+
+    def where_to_look(self, cwd, first_line):
+        return "`%s sessions list --all`, a session whose first message starts with %r" % (self.bin, first_line)
+
+
+BUILTIN = {"claude": Claude, "opencode": OpenCode, "codex": Codex, "hermes": Hermes}
 
 
 def get(cfg, tool):

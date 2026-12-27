@@ -17,8 +17,8 @@ It works in two layers:
   ([`skills/operator/`](skills/)). It reads the logs and the inbox, sums up, judges and suggests what to
   do next. You talk only to the operator; you decide.
 
-Python ≥ 3.9, standard library only. Claude Code and OpenCode are supported for interactive sessions;
-Codex for headless runs; other tools plug in.
+Python ≥ 3.9, standard library only. Claude Code, OpenCode and [Hermes Agent](#hermes-agent-also-from-wsl) are
+supported for interactive sessions; Codex for headless runs; other tools plug in.
 
 ## Why
 
@@ -130,6 +130,39 @@ shepherd eod --handover [-n]      # operator hand-over: walk the checklist, fill
 Exit codes: `0` ok · `1` tool error / timeout · `2` bad input, nothing started · `3` started but not
 verified, or stuck, or not all resumed.
 
+## Hermes Agent, also from WSL
+
+A role with `{"tool": "hermes"}` runs [Hermes Agent](https://github.com/NousResearch/hermes-agent). If Hermes is
+installed on Windows and shepherd runs in WSL, nothing more is needed: with no `hermes` in WSL shepherd starts
+`hermes.exe` (WSL finds it through the Windows `PATH`; else set `"adapters": {"hermes": {"bin": "/mnt/c/.../hermes.exe"}}`).
+Log in and pick a model once in Hermes itself; without `"model"` in the role its own default is used.
+
+Two ways to start it:
+
+| | `shepherd start` (interactive, the usual one) | `shepherd run` (one-shot, `hermes -z`) |
+|---|---|---|
+| In the Hermes client | listed under the session's shepherd name; you can read along and go on there | not listed (`hermes sessions list --all` shows it) |
+| `send`, `resume` | yes | no window; it answers and ends |
+| Approvals | Hermes's own setting, by default `approvals.mode: smart`: commands it judges low-risk run without asking, for others it asks in the window and the client | every command is approved without asking |
+
+Either way much or all runs without anyone being asked, and there is no sandbox: use it for looking things
+up, not for work that changes or deletes files. shepherd never adds `--yolo`.
+
+What differs from the other tools:
+
+- **Name.** Hermes titles a session by itself, whatever its first line says. shepherd sets the title with
+  `hermes sessions rename` as soon as it has found the session; Hermes does not replace a title set that way.
+  Titles are unique: if an older session holds the name, the new one is called `name (start of its id)`.
+- **A busy session** takes a message into the turn that is running (Hermes's default `busy_input_mode`), it
+  does not queue it. While Hermes asks something (an approval, a choice), `send` refuses: an Enter would answer it.
+- **Characters.** A paste into a Windows program loses symbols such as `→`, `·`, `“ ”` or `✓` (letters of any script and
+  full-width punctuation arrive). `send` writes the common ones in ASCII; a message with others goes into a file,
+  and Hermes is told to read it.
+- **Paths.** Hermes sees Windows paths, so a line that explains the WSL ones is added to its launch prompt
+  (`adapters.hermes.prompt_note`; `""` = none). Its file tools can read files inside WSL but not write them;
+  logs under `/mnt/<drive>` are the easy case.- **Records.** Everything is read through `hermes sessions`, about a second per call; tokens and window are the
+  numbers of Hermes's own status line. What it does not give (a very long session) is "unknown".
+
 ## Operator skill and shepherd up
 
 shepherd needs a code agent to drive it: the **operator** (Claude Code, OpenCode or Codex), with the
@@ -166,7 +199,7 @@ section of the config. Install the skill: [`skills/README.md`](skills/README.md)
 | `run` | the same headless; ask once more if the log has no status line |
 | `send` | paste a message into a session's window and check it arrived in its transcript; longer than `send.max_bytes`: stored as a file, only "please read <file>" is pasted; `-n` prints the text, window and id, pastes nothing |
 | `stamp` / `notify` | a status line with the real time (`status.stamp`) / a session tells the operator: one marked inbox line |
-| `usage` | context used per live session (from its transcript) against the window the tool itself works with (Claude Code: its auto-compact window; Codex, OpenCode: their own number; else `usage.context_window`, e.g. `{"claude-opus-*": 400000}`), stuck / sent-back counts, hand-over advice at ~80 % / ~90 % |
+| `usage` | context used per live session (from its transcript) against the window the tool itself works with (Claude Code: its auto-compact window; Codex, OpenCode, Hermes: their own number; if there is none, or the session already uses more than it says: `usage.context_window`, e.g. `{"claude-opus-*": 400000}`), stuck / sent-back counts, hand-over advice at ~80 % / ~90 % |
 | `inbox` | scan the logs of registered live sessions; new status lines and requests go to one inbox file. Started in the background by the next shepherd command when it is not running; `--wake` then only waits for a marked line |
 | `status` / `check` | read status lines into the registry / check one log |
 | `ls` | print the registry (`--md`, `--tsv`, `--all`, `--long`); first a line naming sessions that replied after their log was last written (from their transcripts), so it gets into the log before it is forwarded, committed, handed over or closed; after the table, a line for each session that last stamped into a log other than the registered one, with the `relog <name> <log>` command that re-registers it |
@@ -177,7 +210,7 @@ section of the config. Install the skill: [`skills/README.md`](skills/README.md)
 
 `send` pastes a message into a registered session's tmux window under a header
 `[sender -> to · #id]`, then looks for `#id` in that session's own transcript (Claude Code
-jsonl, OpenCode database). Still in the input box: one more Enter, never more. Still
+jsonl, OpenCode database, Hermes's session export). Still in the input box: one more Enter, never more. Still
 missing: exit 3 with "use another channel". Every attempt is one line in
 `<state_dir>/deliveries.tsv`.
 
@@ -225,6 +258,8 @@ own `starting · unverified · failed`.
 | macOS | 🟡 tmux available (`brew install tmux`), POSIX only; not tested | 🟡 same | 🟡 same |
 | Windows (native) | ❌ needs tmux; use WSL2 | ❌ | ❌ |
 
+Hermes Agent: ✅ WSL2, 2026-12, Hermes 1.1.1 on Windows: started, named, messages delivered (idle and busy), resumed, one-shot run · ❔ Hermes on Linux / macOS.
+
 ✅ tested (evidence) · 🟡 inferred (reason) · ❌ unsupported · ❔ not tested. “CI” means a GitHub-hosted runner, not a real machine of that kind.
 
 ## Tests
@@ -233,7 +268,7 @@ own `starting · unverified · failed`.
 python3 -m unittest discover -s tests -v
 ```
 
-No model is called: claude, opencode, codex and tmux are fakes in `tests/fakes/`.
+No model is called: claude, opencode, codex, hermes and tmux are fakes in `tests/fakes/`.
 
 ## Related tools
 

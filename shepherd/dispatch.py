@@ -142,8 +142,8 @@ _OTHER_ESC = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-ln-z]|\][^\x07]*\x07|[()][A-Za-
 
 
 def _sgr_apply(params, st, ghost_fg=()):
-    """Apply one SGR parameter list to the drawing state st (dim, inv, fg, fg_ghost).
-    Dim (2 / 22), inverse (7 / 27) and the foreground colour (30-37, 90-97, 38;5;n, 38;2;r;g;b / 39)
+    """Apply one SGR parameter list to the drawing state st (dim, ital, inv, fg, fg_ghost).
+    Dim (2 / 22), italic (3 / 23), inverse (7 / 27) and the foreground colour (30-37, 90-97, 38;5;n, 38;2;r;g;b / 39)
     are kept apart: 39 resets the colour only, so text drawn \\e[2m\\e[39m stays dim. fg_ghost is set
     only for a colour listed in ghost_fg (send.ghost_sgr, an optional override; empty by default)."""
     ps = re.split("[;:]", params) if params else ["0"]
@@ -164,11 +164,15 @@ def _sgr_apply(params, st, ghost_fg=()):
                 i += 5
                 continue
         if p == "0":
-            st.update(dim=False, inv=False, fg="", fg_ghost=False)
+            st.update(dim=False, ital=False, inv=False, fg="", fg_ghost=False)
         elif p == "2":
             st["dim"] = True
         elif p == "22":
             st["dim"] = False
+        elif p == "3":
+            st["ital"] = True
+        elif p == "23":
+            st["ital"] = False
         elif p == "7":
             st["inv"] = True
         elif p == "27":
@@ -189,17 +193,17 @@ def _width(c):
 
 def _cells(line, ghost_fg=()):
     """The visible characters of one captured line with how and where each was drawn.
-    -> [dict(c, col, dim, inv, fg, listed)]: col is the screen column (what tmux's cursor_x counts),
+    -> [dict(c, col, dim, ital, inv, fg, listed)]: col is the screen column (what tmux's cursor_x counts),
     fg the foreground code ("" = the terminal's default), listed True for a colour in send.ghost_sgr."""
     ghost_fg = set(ghost_fg or ())
-    st = {"dim": False, "inv": False, "fg": "", "fg_ghost": False}
+    st = {"dim": False, "ital": False, "inv": False, "fg": "", "fg_ghost": False}
     out, pos, col = [], 0, 0
 
     def take(text):
         nonlocal col
         for c in _OTHER_ESC.sub("", text):
-            out.append({"c": c, "col": col, "dim": st["dim"], "inv": st["inv"], "fg": st["fg"],
-                        "listed": st["fg_ghost"]})
+            out.append({"c": c, "col": col, "dim": st["dim"], "ital": st["ital"], "inv": st["inv"],
+                        "fg": st["fg"], "listed": st["fg_ghost"]})
             col += _width(c)
 
     for m in _SGR.finditer(line):
@@ -227,7 +231,7 @@ def _drawn(cells):
     for x in cells:
         if not x["c"].strip():
             continue
-        d = ("dim " if x["dim"] else "") + (x["fg"] or "default colour")
+        d = ("dim " if x["dim"] else "") + ("italic " if x["ital"] else "") + (x["fg"] or "default colour")
         if d not in seen:
             seen.append(d)
     return ", ".join(seen) or "nothing"
@@ -317,7 +321,16 @@ def input_box(cfg, window, tool=None):
     """Text in the input box of `window` that a human typed, or "" / None (no box seen).
     Read with colours and the cursor (input_box_detail)."""
     d = input_box_detail(cfg, window, tool=tool)
-    return None if d is None else d["text"]
+    return None if d is None else "" if d.get("asks") else d["text"]
+
+
+def _asks(cfg, r):
+    """True when r's window shows a question of the tool: an Enter now would answer it."""
+    d = input_box_detail(cfg, r["window"], tool=r["tool"]) if r["tool"] == "hermes" else None
+    return bool(d and d.get("asks"))
+
+
+ASKS = "%s is asking something in its window: nothing pressed, an Enter would answer it; answer it there first"
 
 
 def _cursor(cfg, window):
@@ -334,13 +347,16 @@ def _cursor(cfg, window):
 #   claude, codex: suggestions / placeholders drawn dim (SGR 2).
 #   opencode: no suggestions; an empty box shows a placeholder in the theme's muted colour, the colour
 #   of the "·" in the footer under the box (read from the screen, not a fixed colour).
-HINT_STYLE = {"claude": "dim", "codex": "dim", "opencode": "placeholder"}
+#   hermes: placeholders and suggestions all in italics and in one colour of the skin (whichever it is);
+#   typed text is upright.
+HINT_STYLE = {"claude": "dim", "codex": "dim", "opencode": "placeholder", "hermes": "italic"}
 
 
 def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     """The input box of `window` (or of the captured `screen` with `cursor` = (x, y)).
     -> None when no box is seen, else {"text": what a human typed ("" when nothing), "raw": the box
-    lines with text as captured, "reading": why it was read so}.
+    lines with text as captured, "reading": why it was read so}; "asks": True when it is no place to type
+    but the answer to a question the tool is asking (Hermes: an approval, a choice).
     Judged by the cursor, over every line of the box (_box_rows): an empty box keeps the cursor right
     after the prompt sign, so text before the cursor, on its line or a line above, was typed; text after
     it, on its line or a line below, is a hint only when drawn the way `tool` draws hints (HINT_STYLE;
@@ -366,6 +382,11 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     rows, kind = _box_rows(sc, cells, plain, cy, tool)
     if rows is None:
         return None
+    if kind == "asks":
+        i = min(rows)
+        return {"text": plain[i].strip(), "raw": raw[i], "asks": True,
+                "reading": "the prompt sign says Hermes waits for an answer or runs a command, not for a message; an "
+                           "Enter would go there"}
     # the box's shape says which tool drew it: a bar box is OpenCode's, whatever the registry says
     style = "placeholder" if kind == "bar" else (HINT_STYLE.get(tool) or "dim")
     muted = _bar_muted(raw[_bar_footer(sc, plain)], ghost_fg) if kind == "bar" else None
@@ -394,18 +415,20 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
             return True
         if style == "dim":
             return x["dim"]
+        if style == "italic":
+            return x["ital"] and x["fg"] != "" and x["fg"] == after[0]["fg"]
         return muted is not None and x["fg"] == muted
 
     if all(hint(x) for x in after):
         res["reading"] = "only a hint after the cursor (%s)" % (
-            "dim" if style == "dim" else "placeholder colour %s" % muted)
+            style if style != "placeholder" else "placeholder colour %s" % muted)
         return res
     odd = [x for x in after if not hint(x)]
     res.update(text=text_all, reading="nothing before the cursor, but the text after it%s is drawn %s, not as %s "
                "hints are drawn (%s): a hint, or the cursor moved back over typed text" % (
                    "" if any(x["row"] == cy for x in odd) else ", on a line below,", _drawn(odd),
                    "OpenCode" if kind == "bar" else (tool or "prompt-box"),
-                   "dim" if style == "dim" else "the footer's muted colour %s" % muted))
+                   {"dim": "dim", "italic": "italic, in one colour"}.get(style, "the footer's muted colour %s" % muted)))
     return res
 
 
@@ -423,7 +446,10 @@ def _box_rows(sc, cells, plain, cy, tool=None):
       Codex        the prompt sign, then indented lines (blank ones too), down to the blank line over
                    the status line at the bottom of the screen ("model · directory").
       OpenCode     the lines with the bar, down to its footer.
+      Hermes       see _hermes_rows; its kind is "asks" when the prompt sign shows a question.
     What cannot be told from the box (no rule, no status line) counts as part of it."""
+    if tool == "hermes":
+        return _hermes_rows(cells, plain, cy)
     foot, n = _bar_footer(sc, plain), len(plain)
     bar = _bar_rows(sc, cells, plain, foot) if foot is not None else None
 
@@ -480,6 +506,38 @@ def _box_rows(sc, cells, plain, cy, tool=None):
         return bar, "bar"
     if tool in HINT_STYLE and cy is not None and cy < n and plain[cy].strip():
         return {cy: cells[cy]}, "prompt"        # a cursor in text, but no box recognised: do not paste
+    return None, ""
+
+
+HERMES_ROWS = 8         # its box grows to this many lines, then scrolls
+_HERMES_SIGN = re.compile(r"^(?P<state>[^❯>$#›»→]{0,24}?)[❯>$#›»→](?:[ \xa0]|$)")
+
+
+def _hermes_rows(cells, plain, cy):
+    """Hermes's box, between two rules: the prompt sign, then lines that are not indented; under the lower
+    rule its status line, which starts with an icon ("☤ model · 17K/1M · ..."). While it works the sign has that
+    icon before it ("☤ ❯"), and a message typed then goes into the running turn. A profile's name may stand
+    there too. Any other mark before the sign ("⚠ ❯", "? ❯", a key, a spinner) is a question or a command:
+    typed text and Enter would answer it."""
+    n = len(plain)
+    low = next((i for i in range(n - 1, 0, -1) if _is_rule(plain[i])), None)
+    if low is not None:
+        for i in range(low - 1, max(low - HERMES_ROWS, 1) - 1, -1):
+            m = _HERMES_SIGN.match(plain[i])
+            if not m or not _is_rule(plain[i - 1]):
+                continue
+            status = next((l.split() for l in plain[low + 1:] if l.strip()), [""])
+            marks = [w for w in m.group("state").split() if w != status[0] and not re.fullmatch(r"[\w.-]+", w)]
+            rows = {j: cells[j] for j in range(i, low)}
+            if marks:
+                return rows, "asks"
+            rows[i] = cells[i][m.end():]
+            return rows, "prompt"
+        top = next((i for i in range(low - 1, -1, -1) if _is_rule(plain[i])), None)
+        if top is not None and 0 < low - top - 1 <= HERMES_ROWS and any(plain[i].strip() for i in range(top + 1, low)):
+            return {i: cells[i] for i in range(top + 1, low)}, "prompt"     # the sign is scrolled away
+    if cy is not None and cy < n and plain[cy].strip():
+        return {cy: cells[cy]}, "prompt"        # e.g. Hermes has exited and a shell is there: do not paste
     return None, ""
 
 
@@ -576,8 +634,8 @@ def answer_resume_choice(cfg, window, box):
     return box["options"][idx][1], ""
 
 
-def _spill(cfg, to, body, sender, src_path=None, write=True):
-    """A message longer than send.max_bytes: store it (or use src_path, the file it came from) and
+def _spill(cfg, to, body, sender, src_path=None, write=True, show=None):
+    """A message longer than send.max_bytes, or one that would lose characters: store it (or use src_path, the file it came from) and
     return (path, the short text to paste instead)."""
     sc = cfg["send"]
     if src_path:
@@ -594,8 +652,15 @@ def _spill(cfg, to, body, sender, src_path=None, write=True):
             os.makedirs(d, exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(body if body.endswith("\n") else body + "\n")
-    short = sc["spill_text"].format(path=path, bytes=len(body.encode("utf-8")), sender=sender, to=to)
+    short = sc["spill_text"].format(path=show(path) if show else path, bytes=len(body.encode("utf-8")), sender=sender, to=to)
     return path, short
+
+
+def _adapter(cfg, r):
+    try:
+        return adapters.get(cfg, r["tool"])
+    except SystemExit:
+        return adapters.Adapter({})
 
 
 def _too_long(cfg, sender, to, body):
@@ -695,11 +760,12 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
         return dict(out, refused=_no_window(r))
     det = input_box_detail(cfg, r["window"], tool=r["tool"])
     out["input"] = None if det is None else det["text"]
-    if sc.get("spill", True) and body.strip() and _too_long(cfg, sender, to, body):
-        out["spill"], body = _spill(cfg, to, body, sender, src_path, write=False)
+    ad = _adapter(cfg, r)
+    if sc.get("spill", True) and body.strip() and (_too_long(cfg, sender, to, body) or ad.paste_loses(body)):
+        out["spill"], body = _spill(cfg, to, body, sender, src_path, write=False, show=ad.show_path)
     mid = msg_id(sender, to, body)
     head = (sc["relay_header"] if via == "relay" else sc["header"]).format(sender=sender, to=to, id=mid)
-    text = head + "\n" + body.strip("\n")
+    text = ad.paste_text(head + "\n" + body.strip("\n"))
     n = len(text.encode("utf-8"))
     out.update(id=mid, text=text, bytes=n)
     if out["input"] and resume_choice(cfg, r["window"]):
@@ -729,7 +795,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         if ok and was_done and mark_reopened(cfg, to, sender):
             note = "done -> running" + ("; " + note if note else "")
         if spilled:
-            note = ("long message, sent as a pointer to %s" % spilled[0]) + ("; " + note if note else "")
+            note = ("%s, sent as a pointer to %s" % (spilled[1], spilled[0])) + ("; " + note if note else "")
         log_delivery(cfg, time=_stamp(), sender=sender, to=to, bytes=nbytes, id=mid, result=result, via=via, note=note)
         return SendResult(ok, result, mid, note)
 
@@ -758,7 +824,7 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         extra = "already in the input box (an earlier send); pressed Enter"
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
         _sleep(sc["enter_delay"])
-        box = input_box(cfg, r["window"], r["tool"])
+        box = input_box(cfg, r["window"], r["tool"])        # "" when the tool asks something: no Enter then
         if box and _left_in_box(cfg, to, body, box):        # still ours alone, not typed since
             _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
             extra += " twice"
@@ -776,12 +842,16 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         if got:
             return done(True, got, mid, extra + ("; " + why if why else ""), n)
         return done(False, "not-delivered", mid, extra + "; still not in the transcript; use another channel", n)
-    if sc.get("spill", True) and body.strip() and _too_long(cfg, sender, to, body):
-        path, body = _spill(cfg, to, body, sender, src_path)
-        spilled.append(path)
+    ad = _adapter(cfg, r)
+    lost = ad.paste_loses(body)
+    if sc.get("spill", True) and body.strip() and (_too_long(cfg, sender, to, body) or lost):
+        path, body = _spill(cfg, to, body, sender, src_path, show=ad.show_path)
+        spilled += [path, "characters a paste would lose (%s)" % lost[:20] if lost else "long message"]
+    elif lost:
+        return done(False, "refused", note="a paste would lose these characters: %s (send.spill is off)" % lost[:20])
     mid = msg_id(sender, to, body)
     head = (sc["relay_header"] if via == "relay" else sc["header"]).format(sender=sender, to=to, id=mid)
-    text = head + "\n" + body.strip("\n")
+    text = ad.paste_text(head + "\n" + body.strip("\n"))
     n = len(text.encode("utf-8"))
     if n < sc["min_bytes"] or n > sc["max_bytes"] or not body.strip():
         return done(False, "refused", mid, "size %d bytes outside %d-%d" % (n, sc["min_bytes"], sc["max_bytes"]), n)
@@ -799,6 +869,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return done(False, "failed", mid, "tmux: " + p.stderr.strip()[:120], n)
     _sleep(sc["enter_delay"])
     _remember_paste(cfg, to, src_body, mid, text, n, input_box(cfg, r["window"], r["tool"]))
+    if _asks(cfg, r):                # it opened between the look at the box and now
+        return done(False, "not-delivered", mid, "pasted, not submitted: " + ASKS % r["name"], n)
     _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
     extra = ""
     _sleep(sc["enter_delay"])
@@ -807,7 +879,6 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
         extra = "needed a second Enter"
 
-    ad = adapters.get(cfg, r["tool"])
     wait = sc["verify_seconds"] if verify_seconds is None else verify_seconds
 
     def seen():
@@ -839,6 +910,8 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return done(True, "queued", mid, "shown as queued in %s's window (busy); read when its turn ends" % to, n)
     if extra:
         return done(False, "not-delivered", mid, "still not in the transcript after a second Enter; use another channel", n)
+    if any(mid in l for l in tail) and _asks(cfg, r):
+        return done(False, "not-delivered", mid, ASKS % r["name"], n)
     if any(mid in l for l in tail):
         _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
         extra = "needed a second Enter"

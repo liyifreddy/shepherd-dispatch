@@ -1,7 +1,7 @@
 """`shepherd usage`: how full each live session's context is, and how often it got stuck or was sent back.
 
 Context: the newest usage record in the tool's own transcript (Claude Code jsonl: message.usage of the
-last assistant line; OpenCode: tokens of the last assistant message). If none can be read, tokens are
+last assistant line; OpenCode: tokens of the last assistant message; Hermes: its session export). If none can be read, tokens are
 estimated from the transcript size and marked "est". The window is the one the tool itself works with (own_window);
 if that cannot be read, usage.context_window / usage.windows (by model), else it is unknown and no
 percentage is shown.
@@ -16,6 +16,7 @@ import re
 import sqlite3
 
 from . import adapters, config
+from .adapters import number
 
 TAIL = 512 * 1024
 
@@ -35,19 +36,27 @@ def window_for(cfg, model, tool="", r=None, tokens=None):
     """-> (context window in tokens, where it came from); (0, "") when not known.
     Order: the tool's own number (own_window), usage.context_window {model pattern: tokens},
     usage.windows [[pattern, tokens]], then usage.default_window (0 = unknown; then no percentage is
-    shown, never one against a guess)."""
+    shown, never one against a guess). A session that uses more `tokens` than the tool's number shows
+    that number to be wrong: then a configured one that holds them counts instead."""
     uc = cfg["usage"]
     m = model or ""
     n, src = own_window(cfg, m, tool, r, tokens)
-    if n:
+    if n and not (tokens and tokens > n):
         return n, src
-    for pat, n in (uc.get("context_window") or {}).items():
-        if _model_fits(pat, m):
-            return int(n), "usage.context_window"
-    for pat, n in uc.get("windows") or []:
-        if _model_fits(pat, m):
-            return int(n), "usage.windows"
-    n = int(uc.get("default_window") or 0)
+    own = (n, src)
+    n, src = _configured(uc, m)
+    return own if own[0] and n < tokens else (n, src)
+
+
+def _configured(uc, model):
+    """-> (window, which setting) from the config, (0, "") when it has none for this model."""
+    for pat, v in (uc.get("context_window") or {}).items():
+        if _model_fits(pat, model) and (number(v) or _size(v)):
+            return number(v) or _size(v), "usage.context_window"
+    for pat, v in uc.get("windows") or []:
+        if _model_fits(pat, model) and (number(v) or _size(v)):
+            return number(v) or _size(v), "usage.windows"
+    n = number(uc.get("default_window"))
     return (n, "usage.default_window") if n else (0, "")
 
 
@@ -62,6 +71,9 @@ def own_window(cfg, model, tool, r=None, tokens=None):
     if hasattr(ad, "rollout"):
         n = _codex_usage(ad.rollout((r or {}).get("native_id")))[2]
         return (n, "codex session file") if n else (0, "")
+    if hasattr(ad, "context"):
+        n = ad.context((r or {}).get("native_id"))[2]
+        return (n, "%s session" % tool) if n else (0, "")
     if tool == "opencode" or "/" in model:
         n = _opencode_limit(cfg, model, ad)
         return (n, "opencode models") if n else (0, "")
@@ -116,8 +128,8 @@ def _claude_window(ad, model, cwd, tokens=None):
     full = 0
     for f in sorted(glob.glob(os.path.join(home, "cache", "model-catalog", "*.json")), key=os.path.getmtime,
                     reverse=True):
-        full = next((int(d["runtime"].get("max_input_tokens") or 0) for d in _walk(_json(f))
-                     if d.get("id") == base and isinstance(d.get("runtime"), dict)), 0)
+        full = next((n for n in (number(d["runtime"].get("max_input_tokens")) for d in _walk(_json(f))
+                                if d.get("id") == base and isinstance(d.get("runtime"), dict)) if n), 0)
         if full:
             break
     if not full:
@@ -172,8 +184,8 @@ def _codex_usage(path):
         p = o.get("payload") if isinstance(o, dict) and isinstance(o.get("payload"), dict) else {}
         info = p.get("info") if isinstance(p.get("info"), dict) else {}
         if n is None and p.get("type") == "token_count" and isinstance(info.get("last_token_usage"), dict):
-            n = int(info["last_token_usage"].get("total_tokens") or 0) or None
-            win = int(info.get("model_context_window") or 0)
+            n = number(info["last_token_usage"].get("total_tokens")) or None
+            win = number(info.get("model_context_window"))
         elif not model and o.get("type") == "turn_context":
             model = p.get("model") or ""
         if n is not None and model:
@@ -228,8 +240,8 @@ def _opencode_limit(cfg, model, ad=None):
 
     def lim(p, i):
         mm = ((data.get(p) or {}).get("models") or {}).get(i) if isinstance(data.get(p), dict) else None
-        c = (mm or {}).get("limit", {}).get("context") if isinstance(mm, dict) else None
-        return int(c) if isinstance(c, (int, float)) and c > 0 else 0
+        c = mm["limit"].get("context") if isinstance(mm, dict) and isinstance(mm.get("limit"), dict) else None
+        return number(c)
     if prov and lim(prov, mid):
         return lim(prov, mid)
     seen = {lim(p, mid) for p in data} - {0}
@@ -252,7 +264,7 @@ def _claude_tokens(path):
         msg = o.get("message") if isinstance(o, dict) and isinstance(o.get("message"), dict) else {}
         u = msg.get("usage")
         if o.get("type") == "assistant" and isinstance(u, dict):
-            n = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens",
+            n = sum(number(u.get(k)) for k in ("input_tokens", "cache_creation_input_tokens",
                                                   "cache_read_input_tokens", "output_tokens"))
             if n:
                 return n, msg.get("model", "")
@@ -268,9 +280,9 @@ def _oc_tokens_of(m):
     t = m.get("tokens") if isinstance(m, dict) else None
     if not isinstance(t, dict):
         return 0, ""
-    cache = t.get("cache") or {}
-    n = sum(int(t.get(k) or 0) for k in ("input", "output", "reasoning")) \
-        + int(cache.get("read") or 0) + int(cache.get("write") or 0)
+    cache = t.get("cache") if isinstance(t.get("cache"), dict) else {}
+    n = sum(number(t.get(k)) for k in ("input", "output", "reasoning")) \
+        + number(cache.get("read")) + number(cache.get("write"))
     mo = m.get("model")
     if isinstance(mo, dict) and mo.get("id"):
         model = "%s/%s" % (mo.get("providerID", ""), mo["id"]) if mo.get("providerID") else mo["id"]
@@ -345,6 +357,9 @@ def context(cfg, r):
                 return None, False, "", "transcript not found"
             n, model, _ = _codex_usage(f)
             return n, False, model, "" if n else "no token count yet"
+        if hasattr(ad, "context"):
+            n, model, _ = ad.context(sid)
+            return n, False, model, "" if n else "no token count in %s's session export" % r["tool"]
         if hasattr(ad, "db_path"):
             db = ad.db_path()
             if not os.path.isfile(db):
@@ -388,7 +403,8 @@ def measure(cfg, r):
     win, src = window_for(cfg, model, r.get("tool", ""), r, n)
     if n is not None and win and n > win and not est:
         # more tokens in use than the window allows: the window is wrong for this model
-        note = "; ".join(x for x in (note, "%dk is over the %dk from %s; set usage.context_window for %s"
+        note = "; ".join(x for x in (note, "%dk is over the %dk from %s; set usage.context_window for %s "
+                                     "to its real size (a number that holds these tokens counts instead)"
                                      % (round(n / 1000), round(win / 1000), src, model or "this model")) if x)
         win = 0
     elif n is not None and not win:

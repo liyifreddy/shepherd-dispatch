@@ -24,12 +24,14 @@ TOOLS = [
     ("claude", "Claude Code", ["~/.claude/.credentials.json"], ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]),
     ("opencode", "OpenCode", ["~/.local/share/opencode/auth.json"], []),
     ("codex", "Codex", ["~/.codex/auth.json"], ["OPENAI_API_KEY"]),
+    ("hermes", "Hermes Agent", [], []),
     ("gemini", "Gemini CLI", ["~/.gemini/oauth_creds.json"], ["GEMINI_API_KEY"]),
     ("qwen", "Qwen Code", ["~/.qwen/oauth_creds.json"], []),
     ("aider", "Aider", [], []),
     ("cursor-agent", "Cursor CLI", [], ["CURSOR_API_KEY"]),
 ]
-INTERACTIVE = ("claude", "opencode")        # tools shepherd can start in a tmux window today
+INTERACTIVE = ("claude", "opencode", "hermes")      # tools shepherd can start in a tmux window today
+OPERATORS = ("claude", "opencode")          # of these, the ones that can be the operator
 DEFAULT_MODELS = {"claude": {"operator": {"model": "opus", "effort": "medium"},
                              "worker": {"model": "sonnet", "effort": "medium"}},
                   "opencode": {"operator": {}, "worker": {}}}
@@ -97,8 +99,8 @@ def probe(cfg):
 
 
 def usable(pr):
-    """Tools shepherd can start interactively that are installed and run, best first."""
-    return [t["tool"] for t in pr["tools"] if t["adapter"] == "yes" and t["path"] and t["runs"]]
+    """Tools that can be the operator, installed and running, best first."""
+    return [t["tool"] for t in pr["tools"] if t["tool"] in OPERATORS and t["path"] and t["runs"]]
 
 
 def _width(s):
@@ -194,8 +196,8 @@ def check_answers(answers, cfg):
         t = (r or {}).get("tool")
         if t and t not in known:
             bad.append("role %s: unknown tool %r (known: %s)" % (name, t, ", ".join(sorted(known))))
-    if (answers.get("operator") or {}).get("tool") not in (None, "") + INTERACTIVE:
-        bad.append("the operator needs a tool shepherd can start interactively: %s" % ", ".join(INTERACTIVE))
+    if (answers.get("operator") or {}).get("tool") not in (None, "") + OPERATORS:
+        bad.append("the operator needs one of these tools: %s" % ", ".join(OPERATORS))
     for k in ("leads",):
         if k in answers and not isinstance(answers[k], list):
             bad.append("%s must be a list of {\"name\": ..., \"owns\": ...}" % k)

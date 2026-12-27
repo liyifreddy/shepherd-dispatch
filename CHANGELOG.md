@@ -8,8 +8,10 @@
   model), which is what its own percentage is of, or the model's full window where it compacts there; read
   from its settings and caches. Codex: `model_context_window` in the session file (Codex sessions now show
   their tokens too). OpenCode: its model list, now also the one 2.x keeps in its database. **Order changed:**
-  `usage.context_window` / `usage.windows` count only when the tool's number cannot be read; they also take a
+  `usage.context_window` / `usage.windows` count only when the tool's number cannot be read, or when the session
+  already uses more than it says (so the hint `usage` prints then works); they also take a
   wildcard for a family (`claude-opus-*`). Still unknown: no percentage, and `doctor` says once what to set.
+  A window or token count that is no number ("1M", an object) counts as not read; it never stops `usage` or `doctor`.
 - The hints to start `inbox --wake` (banners, Stop hook, operator skill, docs) also say how in a Claude Code
   session in Code Mode, where `run_in_background` is refused: a short timeout moves it to the background.
 - `send` no longer reports `not-delivered` for a message that arrived. After the second Enter it looked only
@@ -21,6 +23,12 @@
   a model, so it no longer makes a start `unverified`. A model that really differs stays `unverified`.
 
 ### Added
+- Hermes Agent (`{"tool": "hermes"}`), also the one installed on Windows, from WSL: `start` (interactive; the
+  session is in the Hermes client under its shepherd name, set with `hermes sessions rename`), `resume`,
+  `send` with the delivery check, `usage`, reply times, and `run` (one-shot, `hermes -z`, which approves every
+  command). Sessions are read through `hermes sessions`, never from its database. Its input box has its own
+  rule (hints are italic, in one colour); while Hermes asks something, `send` refuses and presses no Enter.
+  Symbols a paste into a Windows program loses are written in ASCII, or the message goes by file.
 - `start.remote_control` (default false): worker sessions opened by `start`, `resume` and `up` have Claude
   Code's Remote Control on, each under its own name in the Claude app. A role's own `remote_control` wins.
 

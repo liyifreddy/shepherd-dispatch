@@ -18,8 +18,8 @@ Es arbeitet auf zwei Ebenen:
   ([`skills/operator/`](skills/)). Er liest die Logs und den Posteingang, fasst zusammen, wägt ab und
   schlägt die nächsten Schritte vor. Du sprichst nur mit dem Operator; entscheiden tust du.
 
-Python ≥ 3.9, nur die Standardbibliothek. Claude Code und OpenCode werden für interaktive Sessions
-unterstützt, Codex für Läufe ohne Oberfläche (headless); weitere Werkzeuge lassen sich anbinden.
+Python ≥ 3.9, nur die Standardbibliothek. Claude Code, OpenCode und
+[Hermes Agent](#hermes-agent-auch-aus-wsl) werden für interaktive Sessions unterstützt, Codex für Läufe ohne Oberfläche (headless); weitere Werkzeuge lassen sich anbinden.
 
 ## Warum
 
@@ -136,6 +136,40 @@ shepherd eod --handover [-n]      # operator hand-over: walk the checklist, fill
 Exit-Codes: `0` ok · `1` Werkzeugfehler / Zeitüberschreitung · `2` ungültige Eingabe, nichts gestartet ·
 `3` gestartet, aber nicht bestätigt, oder hängt, oder nicht alle fortgesetzt.
 
+## Hermes Agent, auch aus WSL
+
+Eine Rolle mit `{"tool": "hermes"}` nutzt [Hermes Agent](https://github.com/NousResearch/hermes-agent). Ist Hermes
+unter Windows installiert und shepherd läuft in WSL, ist nichts weiter nötig: Gibt es in WSL kein `hermes`,
+startet shepherd `hermes.exe` (WSL findet es über den `PATH` von Windows; sonst
+`"adapters": {"hermes": {"bin": "/mnt/c/.../hermes.exe"}}` setzen). Anmeldung und Modellwahl einmal in Hermes selbst
+erledigen; ohne `"model"` in der Rolle gilt dessen Vorgabe.
+
+Zwei Arten zu starten:
+
+| | `shepherd start` (interaktiv, der Normalfall) | `shepherd run` (einmalig, `hermes -z`) |
+|---|---|---|
+| Im Hermes-Client | unter dem shepherd-Namen der Session aufgeführt; du kannst mitlesen und dort weitermachen | nicht aufgeführt (`hermes sessions list --all` zeigt sie) |
+| `send`, `resume` | ja | kein Fenster; sie antwortet und endet |
+| Freigaben | Einstellung von Hermes, Vorgabe `approvals.mode: smart`: Befehle, die es für wenig riskant hält, laufen ohne Rückfrage, bei anderen fragt es im Fenster und im Client | jeder Befehl wird ohne Rückfrage freigegeben |
+
+In beiden Fällen läuft vieles oder alles ohne Rückfrage, und es gibt keine Sandbox: gut zum Nachschlagen,
+nicht für Arbeit, die Dateien ändert oder löscht. shepherd setzt nie `--yolo`.
+
+Was anders ist als bei den übrigen Werkzeugen:
+
+- **Name.** Hermes betitelt eine Session selbst, egal was in der ersten Zeile steht. shepherd setzt den Titel mit
+  `hermes sessions rename`, sobald es die Session gefunden hat; einen so gesetzten Titel ersetzt Hermes nicht.
+  Titel sind eindeutig: Trägt eine ältere Session den Namen, heißt die neue `Name (Anfang ihrer ID)`.
+- **Eine beschäftigte Session** nimmt eine Nachricht in die laufende Runde auf (Vorgabe `busy_input_mode` von Hermes),
+  statt sie einzureihen. Während Hermes etwas fragt (Freigabe, Auswahl), lehnt `send` ab: Ein Enter wäre die Antwort.
+- **Zeichen.** Beim Einfügen in ein Windows-Programm gehen Symbole wie `→`, `·`, `“ ”` oder `✓` verloren (Buchstaben jeder
+  Schrift und vollbreite Satzzeichen kommen an). Die gängigen schreibt `send` in ASCII; eine Nachricht mit anderen
+  kommt in eine Datei, die Hermes lesen soll.
+- **Pfade.** Hermes sieht Windows-Pfade; der Start-Prompt bekommt deshalb eine Zeile, die die WSL-Pfade erklärt
+  (`adapters.hermes.prompt_note`; `""` = keine). Dateien innerhalb von WSL können seine Dateiwerkzeuge lesen, aber
+  nicht schreiben; am einfachsten liegen Logs unter `/mnt/<Laufwerk>`.- **Aufzeichnungen.** Alles wird über `hermes sessions` gelesen, etwa eine Sekunde pro Aufruf; Tokens und Fenster sind die
+  Zahlen aus der Statuszeile von Hermes. Was es nicht liefert (eine sehr lange Session), ist „unbekannt“.
+
 ## Operator-Skill und shepherd up
 
 shepherd braucht einen Code-Agenten, der es bedient: den **Operator** (Claude Code, OpenCode oder
@@ -174,7 +208,7 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 | `run` | dasselbe ohne Oberfläche (headless); fragt einmal nach, wenn das Log keine Statuszeile hat |
 | `send` | fügt eine Nachricht in das Fenster einer Session ein und prüft, ob sie in deren Transkript angekommen ist; länger als `send.max_bytes`: wird als Datei abgelegt, eingefügt wird nur „please read <file>“; `-n` zeigt Text, Fenster und ID, fügt nichts ein |
 | `stamp` / `notify` | eine Statuszeile mit der echten Uhrzeit (`status.stamp`) / eine Session meldet sich beim Operator: eine markierte Zeile im Posteingang |
-| `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), gemessen am Fenster, mit dem das Werkzeug selbst arbeitet (Claude Code: sein Auto-Compact-Fenster; Codex, OpenCode: ihre eigene Zahl; sonst `usage.context_window`, z. B. `{"claude-opus-*": 400000}`), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
+| `usage` | belegter Kontext je laufender Session (aus ihrem Transkript), gemessen am Fenster, mit dem das Werkzeug selbst arbeitet (Claude Code: sein Auto-Compact-Fenster; Codex, OpenCode, Hermes: ihre eigene Zahl; fehlt sie oder nutzt die Session schon mehr: `usage.context_window`, z. B. `{"claude-opus-*": 400000}`), Zahl der Hängt- und Zurückgewiesen-Zeilen, Übergabe-Empfehlung bei ~80 % / ~90 % |
 | `inbox` | liest die Logs der registrierten laufenden Sessions; neue Statuszeilen und Anfragen landen in einer Posteingangsdatei. Läuft er nicht, startet ihn der nächste shepherd-Befehl im Hintergrund; `--wake` wartet dann nur auf eine markierte Zeile |
 | `status` / `check` | Statuszeilen ins Register lesen / ein Log prüfen |
 | `ls` | das Register ausgeben (`--md`, `--tsv`, `--all`, `--long`); vorne eine Zeile mit den Sessions, die nach der letzten Änderung ihres Logs noch geantwortet haben (aus ihren Transkripten), damit das ins Log kommt, bevor es weitergeleitet, committet, übergeben oder geschlossen wird; nach der Tabelle je eine Zeile für Sessions, die zuletzt in ein anderes als das eingetragene Log gestempelt haben, mit dem Befehl `relog <name> <log>` zum Umtragen |
@@ -185,7 +219,7 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 
 `send` fügt eine Nachricht unter der Kopfzeile `[sender -> to · #id]` in das tmux-Fenster einer
 registrierten Session ein und sucht dann `#id` im Transkript dieser Session (Claude-Code-jsonl,
-OpenCode-Datenbank). Steht sie noch im Eingabefeld: noch einmal Enter, nie öfter. Fehlt sie dann
+OpenCode-Datenbank, Session-Export von Hermes). Steht sie noch im Eingabefeld: noch einmal Enter, nie öfter. Fehlt sie dann
 immer noch: Exit-Code 3 mit „use another channel“. Jeder Versuch ist eine Zeile in
 `<state_dir>/deliveries.tsv`.
 
@@ -236,6 +270,8 @@ eigene `starting · unverified · failed`.
 | macOS | 🟡 tmux verfügbar (`brew install tmux`), nur POSIX; nicht getestet | 🟡 ebenso | 🟡 ebenso |
 | Natives Windows | ❌ benötigt tmux; nutze WSL2 | ❌ | ❌ |
 
+Hermes Agent: ✅ WSL2, 2026-12, Hermes 1.1.1 unter Windows: gestartet, benannt, Nachrichten zugestellt (frei und beschäftigt), fortgesetzt, einmaliger Lauf · ❔ Hermes unter Linux / macOS.
+
 ✅ getestet (Nachweis) · 🟡 abgeleitet (Begründung) · ❌ nicht unterstützt · ❔ nicht getestet. „CI“ bedeutet einen von GitHub gehosteten Runner, kein echtes Gerät dieser Art.
 
 ## Tests
@@ -244,7 +280,7 @@ eigene `starting · unverified · failed`.
 python3 -m unittest discover -s tests -v
 ```
 
-Es wird kein Modell aufgerufen: claude, opencode, codex und tmux sind Attrappen in `tests/fakes/`.
+Es wird kein Modell aufgerufen: claude, opencode, codex, hermes und tmux sind Attrappen in `tests/fakes/`.
 
 ## Verwandte Werkzeuge
 

@@ -15,7 +15,7 @@
 - **总务**是一个 code agent（Claude Code、OpenCode 或 Codex 都可以），装着 shepherd 的技能包
   （[`skills/operator/`](skills/)）跑。它读日志和收件箱，汇总、判断、给建议。人只跟总务说话，拍板的是你。
 
-Python ≥ 3.9，只用标准库。交互会话支持 Claude Code 和 OpenCode，无头运行另支持 Codex，别的工具可以插进来。
+Python ≥ 3.9，只用标准库。交互会话支持 Claude Code、OpenCode 和 [Hermes Agent](#hermes-agent装在-windows-上也能从-wsl-起)，无头运行另支持 Codex，别的工具可以插进来。
 
 ## 为什么要它
 
@@ -108,6 +108,27 @@ shepherd eod --handover [-n]      # 总务交接：照清单走、生成下一�
 
 退出码：`0` 正常 · `1` 工具出错 / 超时 · `2` 输入不对、什么都没起 · `3` 起了但没核到、受阻、或没全部续起。
 
+## Hermes Agent（装在 Windows 上也能从 WSL 起）
+
+角色写 `{"tool": "hermes"}` 就用 [Hermes Agent](https://github.com/NousResearch/hermes-agent)。Hermes 装在 Windows、shepherd 跑在 WSL 里时不用另外配：WSL 里没有 `hermes`，shepherd 就起 `hermes.exe`（WSL 从 Windows 的 `PATH` 里找得到；找不到就写 `"adapters": {"hermes": {"bin": "/mnt/c/.../hermes.exe"}}`）。登录和选模型先在 Hermes 里做一次；角色里不写 `"model"` 就用它自己的默认模型。
+
+两种起法：
+
+| | `shepherd start`（交互式，平时用这个） | `shepherd run`（一次性，`hermes -z`） |
+|---|---|---|
+| Hermes 客户端里 | 看得到，名字就是 shepherd 的会话名；能看过程，也能在那里接着聊 | 列表里没有（`hermes sessions list --all` 才列出来） |
+| `send`、`resume` | 能用 | 没有窗口，答完就结束 |
+| 审批 | 按 Hermes 自己的设置，默认 `approvals.mode: smart`：它判断风险低的命令不问就跑，别的在窗口和客户端里问 | 所有命令都不问，直接批准 |
+
+两种都有很多命令（一次性是全部）没人点头就跑，也没有沙箱：适合查资料，不适合改文件、删文件的活。shepherd 从不加 `--yolo`。
+
+和别的工具不一样的地方：
+
+- **会话名**：Hermes 会自己给会话起标题，第一句话写什么名字都不算数。shepherd 一认到会话就用 `hermes sessions rename` 改成会话名，这样改的标题 Hermes 不会再盖掉。标题不能重复：旧会话占着这个名字时，新的叫「名字 (id 开头几位)」。
+- **它正忙时**，送去的话直接进正在跑的这一轮（Hermes 默认的 `busy_input_mode`），不排队。它在问问题时（审批、选项）`send` 拒发：这时按 Enter 等于替你回答。
+- **字符**：往 Windows 程序里贴，`→`、`·`、`“ ”`、`✓` 这类符号会丢（各种文字和全角标点不丢）。常见的 `send` 换成 ASCII 写法；有别的符号时整段存成文件，让 Hermes 去读。
+- **路径**：Hermes 看到的是 Windows 路径，所以起跑话末尾会加一段说明 WSL 路径怎么对应（`adapters.hermes.prompt_note`，写 `""` 就不加）。WSL 里面的文件它的文件工具能读不能写；日志放在 `/mnt/<盘符>` 下最省事。- **会话记录**：都经 `hermes sessions` 读，一次约一秒；用量和窗口是 Hermes 状态栏上的那两个数。它不给的（特别长的会话）标「未知」。
+
 ## 总务技能包和 shepherd up
 
 shepherd 要有一个 code agent 来开：**总务**（Claude Code、OpenCode 或 Codex 都行），装上
@@ -143,7 +164,7 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 | `run` | 无头版；日志没有状态行就再问一次 |
 | `send` | 把话贴进会话窗口，并在它的会话记录里核到；超过 `send.max_bytes` 存成文件、只贴「请读 <文件>」；`-n` 只打印全文、目标窗口和用来核的号，不贴不按 |
 | `stamp` / `notify` | 打一行带真实时刻的状态行（`status.stamp`）/ 会话直接告诉总务：收件箱里一行标记行 |
-| `usage` | 各在跑会话的上下文用量（读会话记录），窗口大小用工具自己的数（Claude Code 是它的自动压缩窗口；Codex、OpenCode 读它们自己记的；读不到才用 `usage.context_window`，如 `{"claude-opus-*": 400000}`）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
+| `usage` | 各在跑会话的上下文用量（读会话记录），窗口大小用工具自己的数（Claude Code 是它的自动压缩窗口；Codex、OpenCode、Hermes 读它们自己记的；读不到，或会话已经用得比这个数还多，才用 `usage.context_window`，如 `{"claude-opus-*": 400000}`）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
 | `inbox` | 扫登记表里在跑会话的日志，新状态行和请求进一个收件箱文件。没在跑时下一条 shepherd 命令在后台起一个；`--wake` 这时只等标记行 |
 | `status` / `check` | 状态行读进登记表 / 核一份日志 |
 | `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志；表后再给每个「最近 stamp 进的日志和登记的不一样」的会话打一行，带改登记的命令 `relog <名> <日志>` |
@@ -152,7 +173,7 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 
 ## 传话：`send`、`inbox`、`relay`
 
-`send` 把一段话加抬头 `[发话人 -> 收话人 · #号]` 贴进登记表里那个会话的 tmux 窗口，再到它自己的会话记录（Claude Code 的 jsonl、OpenCode 的库）里找这个号。还躺在输入框里就补一次 Enter，不连按；仍不到退 3，提示改走别的通道。每次投递记一行 `<state_dir>/deliveries.tsv`。
+`send` 把一段话加抬头 `[发话人 -> 收话人 · #号]` 贴进登记表里那个会话的 tmux 窗口，再到它自己的会话记录（Claude Code 的 jsonl、OpenCode 的库、Hermes 导出的会话）里找这个号。还躺在输入框里就补一次 Enter，不连按；仍不到退 3，提示改走别的通道。每次投递记一行 `<state_dir>/deliveries.tsv`。
 
 `inbox` 只扫登记表里在跑的会话的日志（不靠文件名通配，新命名的会话不会漏），新出现的状态行和请求关键词追加到 `<state_dir>/inbox.md`；登记在跑却找不到日志的也列出来。
 
@@ -184,6 +205,8 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 | macOS | 🟡 有 tmux（`brew install tmux`），只用 POSIX；没测 | 🟡 同左 | 🟡 同左 |
 | Windows 原生 | ❌ 要 tmux；请用 WSL2 | ❌ | ❌ |
 
+Hermes Agent：✅ WSL2，2026-12，Windows 上的 Hermes 1.1.1：起会话、改名、贴话送到（空闲和忙时）、续起、一次性运行 · ❔ Linux / macOS 上的 Hermes 没测。
+
 ✅ 实测（附证据）· 🟡 推断（附理由）· ❌ 不支持 · ❔ 没测。「CI」指 GitHub 托管的运行机，不是一台真的该平台机器。
 
 ## 自测
@@ -192,7 +215,7 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 python3 -m unittest discover -s tests -v
 ```
 
-不调任何模型：claude、opencode、codex、tmux 都是 `tests/fakes/` 里的假的。
+不调任何模型：claude、opencode、codex、hermes、tmux 都是 `tests/fakes/` 里的假的。
 
 ## 相关工具
 

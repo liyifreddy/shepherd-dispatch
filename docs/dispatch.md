@@ -21,7 +21,7 @@
    `needed a second Enter`.
 4. Waits up to `send.verify_seconds` for `#id` to show up as a user message in the session's
    own transcript: Claude Code `~/.claude/projects/<cwd>/<native_id>.jsonl`, OpenCode
-   `opencode.db` (2.x: `session_message`; older: `part`). Other tools return "cannot read" →
+   `opencode.db` (2.x: `session_message`; older: `part`), Hermes `hermes sessions export`. Other tools return "cannot read" →
    result `sent-unverified` (exit 0).
 5. Not there, but queued (the session is busy and reads it when its turn ends): Claude Code's
    `queue-operation` enqueue line or `queued_command` attachment, opencode's `session_pending` /

@@ -117,6 +117,8 @@ Every start comes from a numbered request (section 3) or the user. Steps:
    ```
    Claude Code takes `--model` and `--effort`; OpenCode takes `--model provider/model` (any provider
    logged in with `opencode auth login`); Codex takes `-m <model>` (headless with `shepherd run`).
+   Hermes (`{"tool": "hermes"}`, from WSL also the one on Windows) is for looking things up only: most commands
+   run without anyone being asked. `start` puts it into the Hermes client under its name; `run` does not.
 2. **Name**: let shepherd make it from `naming.make`: `shepherd start --name auto --line <line> --card
    <card> --desc <short>` (or `shepherd name --line ... --reserve` first, when the name must be known
    before the start). Never number names by hand. To take the name in a script, add `--print-name`:
@@ -221,7 +223,8 @@ you register the name by hand so the inbox lists its log.
   not yourself, when you pass something on.
 - Exit 0 = seen in the receiver's transcript, or `queued`: the receiver was busy and the message waits
   in its queue (Claude Code "Queued", opencode pending); it is read when that turn ends, do not send it
-  again. Exit 3 = not seen: check the window (a permission prompt
+  again. A busy Hermes takes it into the running turn. "waits for an answer": Hermes is asking something;
+  tell the user, do not press Enter. Exit 3 = not seen: check the window (a permission prompt
   or a typed half-line blocks it; `send` refuses to press anything into a non-empty input box) and
   report; never press "yes" on a permission prompt for a session.
 - **Cross-tool relay**: a worker writes `please forward: <name> · ...` or a `RELAY -> <name>` block.
@@ -263,7 +266,7 @@ For each live worker, at least when you report:
 - Run **`shepherd usage`** (all live sessions; `--md` for a table; names to narrow). Per session it
   shows context used / window and %, the count of `stuck` lines and of sent-back / correction lines
   in its log, and one line of advice. Exit 3 means at least one row is flagged.
-- **Context**: read from the tool's own transcript (Claude Code jsonl usage field, OpenCode database);
+- **Context**: read from the tool's own transcript (Claude Code jsonl usage field, OpenCode database, Hermes export);
   `est` = no usage field, estimated from transcript size. `!` at ~80 % (`usage.warn`) → propose a
   hand-over to the lead; `!!` at ~90 % (`usage.stop`) → the worker stops new work, writes its
   hand-over section and waits. Windows per model are in `usage.windows`.
