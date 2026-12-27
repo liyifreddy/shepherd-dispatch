@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `send`, `relay`, `resume --send` and `resume --nudge` paste only into an input box they see, for every tool.
+  Before, a window that was still blank after `resume` (Hermes can take a minute) got the message all the same.
+  Now they wait for the box (`send.box_wait_seconds` 30, `send.box_wait_by_tool` hermes 120, a relay at most
+  `relay.wait_seconds` 20) and then refuse: `no input box seen in 30s, nothing pasted`. A window where the tool has
+  exited and a shell waits is refused at once, also when the shell's prompt looks like an input box ("❯").
+  With `send.input_re: ""` the box is not read and nothing is waited for, as before.
+- Two sends to one session at the same time: each took the other's text for typing, pressed Enter on it, or both
+  landed in one message. They now go one after the other (`send.lock_wait_seconds` 180, then refused).
+- Hermes: a message sent into a running turn was reported `not-delivered` when Hermes recorded it only at the end
+  of that turn. `send` now looks until the turn has ended (`send.turn_wait_seconds` 60, then `sent-unverified`), and
+  says `not-delivered` only when no turn runs any more and the message is not in the record.
+
 ## 0.1.7 (2026-12-27)
 
 ### Fixed

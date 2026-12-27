@@ -8,6 +8,11 @@
    pressed, when the input box is not empty (`refused · input box not empty`): the last pane
    line matching `send.input_re` is read as the input box, and text there (someone typing)
    would otherwise be submitted together with the message.
+   No input box on screen: waits for it `send.box_wait_seconds` (30; `send.box_wait_by_tool`: hermes 120), then
+   refused (`no input box seen in …`). A window where the tool has exited and a shell waits is refused at once
+   (read from the processes of its terminal, not from the prompt). Sends to one session take a lock in
+   `<state_dir>/send_locks/` and go one after the other; the second waits `send.lock_wait_seconds` (180), then it is
+   refused. For a relay each of these waits is at most `relay.wait_seconds` (20): the inbox stands still meanwhile.
    `done` with the window still open (tmux window there, a pane not dead) is sent to: `done` only
    means one step was handed in. After a delivery the row goes back to `running`, note
    `done -> running (<sender> reopened)`. `shepherd reopen N` does the same in the registry
@@ -27,6 +32,9 @@
    `queue-operation` enqueue line or `queued_command` attachment, opencode's `session_pending` /
    `session_inbox`, or the id on screen next to a line matching `send.queued_re` ("Queued") →
    result `queued`, exit 0, no further key pressed.
+   Hermes: a message sent into a running turn may be recorded only when that turn ends. `send` looks until no
+   turn runs any more (then `not-delivered`: Hermes can drop a message that comes in just as a turn ends), at most
+   `send.turn_wait_seconds` (60; then `sent-unverified`, exit 0).
 6. Otherwise looks at the last `send.pane_lines` non-empty lines of the pane. If the id is
    still in the input box, presses Enter **once** more and waits again. Otherwise, or if it
    still does not arrive: `not-delivered`, exit 3, "use another channel". It never keeps pressing.

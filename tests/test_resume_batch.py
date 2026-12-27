@@ -105,10 +105,10 @@ class Batch(BaseResume):
         return self.sh("resume", *names, "--send", msg)
 
     def test_box_drawn_after_the_wait_still_gets_the_message(self):
-        # a resumed session (seen with opencode) draws its input box late: the wait ends without seeing it,
-        # and --send then delivers the same way `send` does instead of leaving it to a human
+        # a resumed session (seen with opencode) draws its input box late: the wait of resume ends without
+        # seeing it, and --send then waits on as `send` does instead of leaving it to a human
         self.reg("late1")
-        os.environ["FAKE_TMUX_BOX_LATE"] = "100000"
+        os.environ["FAKE_TMUX_BOX_LATE"] = "25"
         self.cfg(resume={"verify_seconds": 0.3})
         try:
             code = self._resume_send(["late1"])

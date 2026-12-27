@@ -164,6 +164,12 @@ Was anders ist als bei den übrigen Werkzeugen:
   Nach `resume` einer mitten in einer Runde abgebrochenen Session wartet sie dagegen: Hermes beendet zuerst diese
   Runde und zeigt die Nachricht in seiner Warteschlange; `send` meldet dann `queued`, nicht noch einmal senden.
   Während Hermes etwas fragt (Freigabe, Auswahl), lehnt `send` ab: Ein Enter wäre die Antwort.
+- **Zwei Nachrichten kurz hintereinander.** Die zweite zeichnet Hermes oft erst auf, wenn die von der ersten
+  ausgelöste Runde zu Ende ist; `send` kann deshalb bis zu einer Minute brauchen. Eine Nachricht, die genau am Ende
+  einer Runde eintrifft, kann Hermes verwerfen: `send` meldet dann `not-delivered`, bitte erneut senden.
+- **Hermes ändert seine eigenen Skills.** Seine Selbstverbesserung kann nach jeder Session, auch nach einer
+  Testsession, Dateien in seinem eigenen Ordner `skills` ändern. shepherd überwacht das nicht und macht nichts
+  rückgängig; schau dort ab und zu nach.
 - **Zeichen.** Beim Einfügen in ein Windows-Programm gehen Symbole wie `→`, `·`, `“ ”` oder `✓` verloren (Buchstaben jeder
   Schrift und vollbreite Satzzeichen kommen an). Die gängigen schreibt `send` in ASCII; eine Nachricht mit anderen
   kommt in eine Datei, die Hermes lesen soll.
@@ -222,7 +228,11 @@ Statusordner und den Skill. Kein tmux: Debian/Ubuntu `sudo apt install tmux`, Fe
 
 `send` fügt eine Nachricht unter der Kopfzeile `[sender -> to · #id]` in das tmux-Fenster einer
 registrierten Session ein und sucht dann `#id` im Transkript dieser Session (Claude-Code-jsonl,
-OpenCode-Datenbank, Session-Export von Hermes). Steht sie noch im Eingabefeld: noch einmal Enter, nie öfter. Fehlt sie dann
+OpenCode-Datenbank, Session-Export von Hermes). Zeigt das Fenster kein Eingabefeld (das Werkzeug
+startet noch), wartet `send` 30 s darauf, bei Hermes 120 s (`send.box_wait_seconds`, `send.box_wait_by_tool`), lehnt
+dann ab und fügt nichts ein; ist das Werkzeug beendet und eine Shell im Fenster, lehnt es sofort ab. Zwei
+gleichzeitige Nachrichten an eine Session werden nacheinander zugestellt (die zweite wartet höchstens
+`send.lock_wait_seconds`, 180). Steht die Nachricht danach noch im Eingabefeld: noch einmal Enter, nie öfter. Fehlt sie dann
 immer noch: Exit-Code 3 mit „use another channel“. Jeder Versuch ist eine Zeile in
 `<state_dir>/deliveries.tsv`.
 

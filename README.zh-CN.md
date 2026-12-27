@@ -126,6 +126,8 @@ shepherd eod --handover [-n]      # 总务交接：照清单走、生成下一�
 
 - **会话名**：Hermes 会自己给会话起标题，第一句话写什么名字都不算数。shepherd 一认到会话就用 `hermes sessions rename` 改成会话名，这样改的标题 Hermes 不会再盖掉。标题不能重复：旧会话占着这个名字时，新的叫「名字 (id 开头几位)」。
 - **它正忙时**，送去的话直接进正在跑的这一轮（Hermes 默认的 `busy_input_mode`）。有时会排队：会话在一轮中间断掉，`resume` 之后 Hermes 先把那一轮做完，这时送去的话排在它屏上的队列里，`send` 报 `queued`，别重发。它在问问题时（审批、选项）`send` 拒发：这时按 Enter 等于替你回答。
+- **两段话挨得很近时**：第二段常常要等第一段引起的那一轮结束，Hermes 才记下来，所以 `send` 可能要等到一分钟。正好在一轮收尾时送到的话，Hermes 可能会丢掉（屏上写「无法确认该调整是否已送达」），这时 `send` 报 `not-delivered`，再送一次。
+- **它会改自己的技能文件**：Hermes 的「自我改进」在任何会话之后都可能改它自己 `skills` 文件夹里的文件，试验用的会话也算。shepherd 不去管，也不会改回来，隔一阵自己看一眼。
 - **字符**：往 Windows 程序里贴，`→`、`·`、`“ ”`、`✓` 这类符号会丢（各种文字和全角标点不丢）。常见的 `send` 换成 ASCII 写法；有别的符号时整段存成文件，让 Hermes 去读。
 - **路径**：Hermes 看到的是 Windows 路径，所以起跑话末尾会加一段说明 WSL 路径怎么对应（`adapters.hermes.prompt_note`，写 `""` 就不加）。WSL 里面的文件它的文件工具能读不能写；日志放在 `/mnt/<盘符>` 下最省事。
 - **会话记录**：都经 `hermes sessions` 读，一次约一秒；用量和窗口是 Hermes 状态栏上的那两个数。它不给的（特别长的会话）标「未知」。
@@ -174,7 +176,7 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 
 ## 传话：`send`、`inbox`、`relay`
 
-`send` 把一段话加抬头 `[发话人 -> 收话人 · #号]` 贴进登记表里那个会话的 tmux 窗口，再到它自己的会话记录（Claude Code 的 jsonl、OpenCode 的库、Hermes 导出的会话）里找这个号。还躺在输入框里就补一次 Enter，不连按；仍不到退 3，提示改走别的通道。每次投递记一行 `<state_dir>/deliveries.tsv`。
+`send` 把一段话加抬头 `[发话人 -> 收话人 · #号]` 贴进登记表里那个会话的 tmux 窗口，再到它自己的会话记录（Claude Code 的 jsonl、OpenCode 的库、Hermes 导出的会话）里找这个号。还躺在输入框里就补一次 Enter，不连按；仍不到退 3，提示改走别的通道。窗口里还没有输入框（工具还在启动）时先等，一般 30 秒，Hermes 120 秒（`send.box_wait_seconds`、`send.box_wait_by_tool`），等不到就拒发，什么都不贴；工具已经退出、窗口里是 shell 的，马上拒发。两段话同时送给一个会话时排队，一段送完再送下一段（后一段最多等 `send.lock_wait_seconds`，180 秒）。每次投递记一行 `<state_dir>/deliveries.tsv`。
 
 `inbox` 只扫登记表里在跑的会话的日志（不靠文件名通配，新命名的会话不会漏），新出现的状态行和请求关键词追加到 `<state_dir>/inbox.md`；登记在跑却找不到日志的也列出来。
 

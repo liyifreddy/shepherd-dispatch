@@ -91,8 +91,8 @@ For each session:
   `choose` (default `full`; `summary`; `ask` leaves it), and only then is the session reported
   "resumed … picked …". A box left open, or one that takes no keys, is "not resumed: stopped at the
   'resume from summary' choice box" with what to do; `--send` sends nothing to it. `--send FILE`
-  sends the same message to each opened window the same way `shepherd send` does (also when its input box
-  was not recognised in time: some tools draw it late; send still refuses typed text and checks the
+  sends the same message to each opened window the same way `shepherd send` does (when its input box
+  was not there in time, send waits for it once more, then refuses; it also refuses typed text and checks the
   transcript), and prints each result. At the end one table:
   name · resumed / not resumed · window · why. `--max N` still caps one call (`resume.max_batch`, 0 = all).
 - before a window opens, its log is marked as read to the current end (with the fingerprints of its

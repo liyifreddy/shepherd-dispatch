@@ -222,7 +222,8 @@ you register the name by hand so the inbox lists its log.
 - Exit 0 = seen in the receiver's transcript, or `queued`: the receiver was busy and the message waits
   in its queue (Claude Code "Queued", opencode pending); it is read when that turn ends, do not send it
   again. A busy Hermes takes it into the running turn (just resumed: "queued"). "waits for an answer": Hermes is asking something;
-  tell the user, do not press Enter. Exit 3 = not seen: check the window (a permission prompt
+  tell the user, do not press Enter. "no input box seen" / "a shell is in the window": nothing was pasted; look at
+  the window, `shepherd resume <name>` when the tool has exited, then send again. Exit 3 = not seen: check the window (a permission prompt
   or a typed half-line blocks it; `send` refuses to press anything into a non-empty input box) and
   report; never press "yes" on a permission prompt for a session.
 - **Cross-tool relay**: a worker writes `please forward: <name> · ...` or a `RELAY -> <name>` block.

@@ -11,6 +11,7 @@ relay  a log block "RELAY -> <name>" ... (blank line / end marker) is delivered 
        send by inbox, under guards: recipient registered and live, each block once
        (content hash), size limit, per-pair rate limit. Off by default (relay.enabled).
 """
+import contextlib
 import datetime
 import faulthandler
 import fcntl
@@ -321,7 +322,90 @@ def input_box(cfg, window, tool=None):
     """Text in the input box of `window` that a human typed, or "" / None (no box seen).
     Read with colours and the cursor (input_box_detail)."""
     d = input_box_detail(cfg, window, tool=tool)
-    return None if d is None else "" if d.get("asks") else d["text"]
+    return None if d is None or d.get("guess") else "" if d.get("asks") else d["text"]
+
+
+def box_seen(cfg, window, tool=None):
+    """Does `window` show the input box of its tool (empty or not), or a question of it?"""
+    d = input_box_detail(cfg, window, tool=tool)
+    return d is not None and not d.get("guess")
+
+
+_SHELL = re.compile(r"^-?(?:\S*/)?(?:ba|z|da|k|mk|c|tc|fi)?sh$")
+
+
+def _shell_there(cfg, window):
+    """True when a shell waits for a command in `window` (its tool has exited; tmux.keep_window leaves a
+    shell): every foreground process of its terminal is a shell without a script or a -c command. Its prompt
+    may look like an input box ("❯"). False also when it cannot be told."""
+    tty = _tmux(cfg, "display-message", "-p", "-t", window, "#{pane_tty}").stdout.strip()
+    if not tty.startswith("/dev/"):
+        return False
+    try:
+        p = subprocess.run(["ps", "-t", tty[len("/dev/"):], "-o", "stat=,args="], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, universal_newlines=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    front = [l.split()[1:] for l in p.stdout.splitlines() if l.split() and "+" in l.split()[0]]
+    return bool(front) and all(a and _SHELL.match(a[0]) and all(
+        x.startswith("--") or re.match(r"^-[a-bd-z]+$", x) for x in a[1:]) for a in front)
+
+
+SHELL_THERE = ("no input box: the tool has exited and a shell is in the window; nothing pasted "
+               "(shepherd resume %s)")
+
+
+def _wait_most(cfg, via, seconds):
+    """How long send may wait for something: a relay stops the inbox meanwhile, so relay.wait_seconds at most."""
+    s = float(seconds or 0)
+    return min(s, float(cfg["relay"].get("wait_seconds") or 0)) if via == "relay" else s
+
+
+def box_wait(cfg, tool, via="direct"):
+    sc = cfg["send"]
+    by = sc.get("box_wait_by_tool") or {}
+    return _wait_most(cfg, via, by[tool] if tool in by else sc.get("box_wait_seconds"))
+
+
+def await_box(cfg, r, via="direct"):
+    """Wait until r's window shows its tool's input box. -> (input_box_detail, "") or (None, why not).
+    With send.input_re "" the box is not read at all: (None, "")."""
+    if not cfg["send"].get("input_re"):
+        return None, ""
+    wait = box_wait(cfg, r["tool"], via)
+    deadline = time.time() + wait
+    while True:
+        if _shell_there(cfg, r["window"]):
+            return None, SHELL_THERE % r["name"]
+        det = input_box_detail(cfg, r["window"], tool=r["tool"])
+        if det is not None and not det.get("guess"):
+            return det, ""
+        if time.time() >= deadline:
+            break
+        _sleep(min(1.0, max(0.05, wait / 20)))
+    if resume_choice(cfg, r["window"]):
+        return None, CHOICE_BOX
+    last = det["text"] if det else ""
+    return None, "no input box seen in %gs, nothing pasted (still starting? look at the window; send.box_wait_seconds)%s" % (
+        wait, '; the cursor is on the line "%s"' % _shown(last, 80) if last else "")
+
+
+@contextlib.contextmanager
+def send_lock(cfg, to, wait):
+    """One send at a time per session. Two at once read each other's text as someone typing, press Enter on
+    it, or both land in one message. Yields a function that lets the next one go before the block ends."""
+    d = os.path.join(cfg["state_dir"], "send_locks")
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, hashlib.sha256(to.encode("utf-8")).hexdigest()[:16] + ".lock")
+    with open(p, "a") as fh:
+        if wait > 0:
+            registry.flock_wait(fh, fcntl.LOCK_EX, wait, p)
+        else:
+            registry.flock_wait(fh, fcntl.LOCK_EX, 0.01, p)     # 0 there means: wait for ever
+        try:
+            yield lambda: fcntl.flock(fh, fcntl.LOCK_UN)
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 def _asks(cfg, r):
@@ -356,7 +440,9 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     """The input box of `window` (or of the captured `screen` with `cursor` = (x, y)).
     -> None when no box is seen, else {"text": what a human typed ("" when nothing), "raw": the box
     lines with text as captured, "reading": why it was read so}; "asks": True when it is no place to type
-    but the answer to a question the tool is asking (Hermes: an approval, a choice).
+    but the answer to a question the tool is asking (Hermes: an approval, a choice); "guess": True when no
+    box is recognised and "text" is only the line the cursor is in (a tool still loading, a shell); "busy":
+    True when the box says a turn is running (Hermes only).
     Judged by the cursor, over every line of the box (_box_rows): an empty box keeps the cursor right
     after the prompt sign, so text before the cursor, on its line or a line above, was typed; text after
     it, on its line or a line below, is a hint only when drawn the way `tool` draws hints (HINT_STYLE;
@@ -382,6 +468,9 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     rows, kind = _box_rows(sc, cells, plain, cy, tool)
     if rows is None:
         return None
+    if kind == "guess":
+        return {"text": plain[cy].strip(), "raw": raw[cy], "guess": True,
+                "reading": "no input box recognised, the cursor is in this line"}
     if kind == "asks":
         i = min(rows)
         return {"text": plain[i].strip(), "raw": raw[i], "asks": True,
@@ -393,6 +482,8 @@ def input_box_detail(cfg, window=None, screen=None, cursor=None, tool=None):
     part = [dict(x, row=i) for i in sorted(rows) for x in rows[i]]
     filled = [i for i in sorted(rows) if any(x["c"].strip() for x in rows[i])]
     res = {"text": "", "raw": " | ".join(raw[i] for i in filled), "reading": ""}
+    if kind == "busy":
+        res["busy"] = True
     if not filled:
         res.update(raw=raw[cy if cy in rows else min(rows)], reading="box empty")
         return res
@@ -440,13 +531,15 @@ def _is_rule(line):
 
 def _box_rows(sc, cells, plain, cy, tool=None):
     """Every line of the input box the cursor (row cy, None when hidden) is in.
-    -> ({row: its cells inside the box}, "prompt" | "bar"), or (None, "") when no box is seen.
+    -> ({row: its cells inside the box}, "prompt" | "bar"), ({cy: ...}, "guess") when no box is seen but the
+    cursor is in some text, or (None, "").
       Claude Code  the prompt sign, then lines indented under it, down to the rule below; a long input
                    scrolls the prompt sign away, then all lines between the two rules.
       Codex        the prompt sign, then indented lines (blank ones too), down to the blank line over
                    the status line at the bottom of the screen ("model · directory").
       OpenCode     the lines with the bar, down to its footer.
-      Hermes       see _hermes_rows; its kind is "asks" when the prompt sign shows a question.
+      Hermes       see _hermes_rows; its kind is "asks" when the prompt sign shows a question, "busy" when
+                   it shows a running turn.
     What cannot be told from the box (no rule, no status line) counts as part of it."""
     if tool == "hermes":
         return _hermes_rows(cells, plain, cy)
@@ -505,7 +598,7 @@ def _box_rows(sc, cells, plain, cy, tool=None):
     if bar:
         return bar, "bar"
     if tool in HINT_STYLE and cy is not None and cy < n and plain[cy].strip():
-        return {cy: cells[cy]}, "prompt"        # a cursor in text, but no box recognised: do not paste
+        return {cy: cells[cy]}, "guess"         # a cursor in text, but no box recognised: do not paste
     return None, ""
 
 
@@ -541,12 +634,12 @@ def _hermes_rows(cells, plain, cy):
             if marks:
                 return rows, "asks"
             rows[i] = cells[i][m.end():]
-            return rows, "prompt"
+            return rows, "busy" if status[0] in m.group("state").split() else "prompt"
         top = next((i for i in range(low - 1, -1, -1) if _hermes_top(plain[i])), None)
         if top is not None and 0 < low - top - 1 <= HERMES_ROWS and any(plain[i].strip() for i in range(top + 1, low)):
             return {i: cells[i] for i in range(top + 1, low)}, "prompt"     # the sign is scrolled away
     if cy is not None and cy < n and plain[cy].strip():
-        return {cy: cells[cy]}, "prompt"        # e.g. Hermes has exited and a shell is there: do not paste
+        return {cy: cells[cy]}, "guess"         # e.g. Hermes has exited and a shell is there: do not paste
     return None, ""
 
 
@@ -797,6 +890,8 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
     if ":" not in r["window"]:
         return dict(out, refused=_no_window(r))
     det = input_box_detail(cfg, r["window"], tool=r["tool"])
+    if det is not None and det.get("guess"):
+        det = None
     out["input"] = None if det is None else det["text"]
     ad = _adapter(cfg, r)
     if sc.get("spill", True) and body.strip() and (_too_long(cfg, sender, to, body) or ad.paste_loses(body)):
@@ -806,7 +901,9 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
     text = ad.paste_text(head + "\n" + body.strip("\n"))
     n = len(text.encode("utf-8"))
     out.update(id=mid, text=text, bytes=n)
-    if out["input"] and resume_choice(cfg, r["window"]):
+    if sc.get("input_re") and _shell_there(cfg, r["window"]):
+        out["refused"] = SHELL_THERE % r["name"]
+    elif out["input"] and resume_choice(cfg, r["window"]):
         out["refused"] = CHOICE_BOX
     elif out["input"] and _left_in_box(cfg, to, body, out["input"]) is None:
         out["refused"] = box_refusal(det)
@@ -817,9 +914,22 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
 
 def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path=None):
     """Deliver `body` to session `to`. -> SendResult. Never raises for delivery problems.
-    Longer than send.max_bytes: stored in a file (src_path: that file) and "please read <file>" is sent."""
+    Longer than send.max_bytes: stored in a file (src_path: that file) and "please read <file>" is sent.
+    Sends to one session go one after the other (send_lock)."""
+    sender = sender or cfg["send"].get("sender") or "human"
+    try:
+        with send_lock(cfg, to, _wait_most(cfg, via, cfg["send"].get("lock_wait_seconds"))) as let_go:
+            return _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go)
+    except registry.LockBusy as e:
+        if not e.lock_path.startswith(os.path.join(cfg["state_dir"], "send_locks")):
+            raise
+        note = "another send to it is still running (pid %s, waited %ds); nothing pasted, try again" % (e.pid or "?", e.waited)
+        log_delivery(cfg, time=_stamp(), sender=sender, to=to, bytes=0, id="", result="refused", via=via, note=note)
+        return SendResult(False, "refused", "", note)
+
+
+def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go):
     sc = cfg["send"]
-    sender = sender or sc.get("sender") or "human"
     r = registry.find(registry.load(cfg), to)
 
     spilled = []
@@ -845,7 +955,9 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     was_done = r["state"] == "done"
     if ":" not in r["window"]:
         return done(False, "refused", note=_no_window(r))
-    det = input_box_detail(cfg, r["window"], tool=r["tool"])
+    det, why = await_box(cfg, r, via)
+    if why:
+        return done(False, "refused", note=why)
     box = None if det is None else det["text"]
     left = None
     t0 = time.time()
@@ -907,6 +1019,9 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
         return done(False, "failed", mid, "tmux: " + p.stderr.strip()[:120], n)
     _sleep(sc["enter_delay"])
     _remember_paste(cfg, to, src_body, mid, text, n, input_box(cfg, r["window"], r["tool"]))
+    if sc.get("input_re") and _shell_there(cfg, r["window"]):       # it exited meanwhile: no Enter in a shell
+        return done(False, "not-delivered", mid, "pasted, not submitted: the tool exited just then and a shell is in "
+                    "the window; clear its line, then shepherd resume %s" % r["name"], n)
     if _asks(cfg, r):                # it opened between the look at the box and now
         return done(False, "not-delivered", mid, "pasted, not submitted: " + ASKS % r["name"], n)
     _tmux(cfg, "send-keys", "-t", r["window"], "Enter")
@@ -946,12 +1061,10 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     qre = sc.get("queued_re")
     if r["tool"] == "hermes":
         qre = None                   # its own list, whatever the language; not a word somewhere in its output
-        q = "" if input_box(cfg, r["window"], r["tool"]) else _hermes_queue(cap.stdout.splitlines(), mid, text)
-        if q == "queued":
-            return done(True, "queued", mid, "in %s's queue on its screen; read when the running turn ends" % to, n)
-        if q:
-            return done(True, "sent-unverified", mid, "submitted; %s has a queue on its screen that does not show this "
-                        "message's id: do not send it again, look there" % to, n)
+        det = input_box_detail(cfg, r["window"], tool=r["tool"])
+        if det is not None and not det["text"]:
+            let_go()                 # submitted, no key is pressed any more: the next send may go
+            return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds"))), n)
     if qre and any(mid in l for l in tail) and any(re.search(qre, l) for l in tail):
         return done(True, "queued", mid, "shown as queued in %s's window (busy); read when its turn ends" % to, n)
     if extra:
@@ -967,6 +1080,38 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
             return res
         return done(False, "not-delivered", mid, "still in the input box after a second Enter; use another channel", n)
     return done(False, "not-delivered", mid, "not in transcript nor on screen; use another channel", n)
+
+
+def hermes_settle(cfg, ad, r, mid, text, extra, wait):
+    """What became of a message that left Hermes's box but is not in its record yet. A message that comes in
+    while a turn runs is recorded when Hermes takes it, often only as the next turn, or waits in the queue on
+    its screen; one that comes in just as the turn ends Hermes may drop ("cannot confirm that it was delivered").
+    So: look until it is found, or no turn runs any more. -> (ok, result, id, note) for done()."""
+    def note(s):
+        return "; ".join(x for x in (extra, s) if x)
+
+    deadline = time.time() + wait
+    idle = 0
+    while True:
+        cap = _tmux(cfg, "capture-pane", "-p", "-t", r["window"])
+        det = input_box_detail(cfg, r["window"], tool=r["tool"])
+        q = _hermes_queue(cap.stdout.splitlines(), mid, text)
+        if ad.transcript_has(r["cwd"], r["native_id"], mid):        # read after the screen, so never older
+            return True, "verified", mid, note("")
+        if q == "queued":
+            return True, "queued", mid, note("in %s's queue on its screen; read when the running turn ends" % r["name"])
+        if q:
+            return True, "sent-unverified", mid, note("submitted; %s has a queue on its screen that does not show this "
+                                                      "message's id: do not send it again, look there" % r["name"])
+        idle = idle + 1 if det is not None and not det.get("busy") and not det.get("asks") else 0
+        if idle >= 3:                # not one look between two turns
+            return False, "not-delivered", mid, note("not in transcript nor on screen, and no turn is running: Hermes "
+                                                     "did not take it (it can drop a message that comes in just as a "
+                                                     "turn ends); send it again")
+        if time.time() >= deadline:
+            return True, "sent-unverified", mid, note("submitted while a turn runs; Hermes has not recorded it yet: do "
+                                                      "not send it again before that turn has ended and it is not there")
+        _sleep(cfg["send"]["poll_seconds"])
 
 
 # ---------------------------------------------------------------- inbox

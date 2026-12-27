@@ -249,6 +249,16 @@ DEFAULTS = {
         # message id on a pane line near one matching queued_re.
         "queued_re": r"(?i)\bqueued\b",
         "sender": "human",
+        # No input box on screen (the tool is still starting, or its box is not one shepherd knows): send
+        # waits this long for it, by_tool first, then refuses and pastes nothing. A window where the tool has
+        # exited and a shell waits is refused at once. input_re "" turns reading the box, and this, off.
+        "box_wait_seconds": 30,
+        "box_wait_by_tool": {"hermes": 120},
+        # One send at a time per session: a second one waits this long for the first, then is refused.
+        "lock_wait_seconds": 180,
+        # Hermes writes a message sent into a running turn into its record only when it takes it, often at the
+        # end of that turn: how long send looks for it before it says sent-unverified.
+        "turn_wait_seconds": 60,
         # Before pasting, the last pane line matching this is read as the input box; if its
         # "input" group is not empty (someone typed there), send refuses and presses nothing.
         "input_re": r"^\s*[│|]?\s*[>❯›]\s?(?P<input>.*?)\s*[│|]?\s*$",
@@ -388,6 +398,9 @@ DEFAULTS = {
         "start_re": r"^RELAY\s*(?:->|→)\s*(?P<to>\S+)\s*$",
         "end_marker": "END RELAY",
         "max_bytes": 4000,
+        # Each of send's waits (another send, the input box, a running Hermes turn) is at most this long for
+        # a relay: the inbox stands still meanwhile, and what was not delivered is a line in it.
+        "wait_seconds": 20,
         # A block still open after max_lines body lines is reported to the inbox as unclosed.
         # A status line (status.line_re) inside a block always ends the block.
         "max_lines": 40,

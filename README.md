@@ -157,6 +157,11 @@ What differs from the other tools:
   After `resume` of a session that was cut off in a turn it waits instead: Hermes ends that turn first and shows
   the message in its queue; `send` then says `queued`, do not send it again. While Hermes asks something (an
   approval, a choice), `send` refuses: an Enter would answer it.
+- **Two messages close together.** Hermes often records the second only when the turn started by the first has
+  ended, so `send` may take up to a minute. A message that comes in just as a turn ends Hermes can drop ("cannot
+  confirm that it was delivered"): `send` then says `not-delivered`, send it again.
+- **It edits its own skills.** Hermes's self-improvement can change files in its own `skills` folder after any
+  session, test sessions included. shepherd does not watch or undo that; look there now and then.
 - **Characters.** A paste into a Windows program loses symbols such as `→`, `·`, `“ ”` or `✓` (letters of any script and
   full-width punctuation arrive). `send` writes the common ones in ASCII; a message with others goes into a file,
   and Hermes is told to read it.
@@ -214,7 +219,10 @@ section of the config. Install the skill: [`skills/README.md`](skills/README.md)
 `send` pastes a message into a registered session's tmux window under a header
 `[sender -> to · #id]`, then looks for `#id` in that session's own transcript (Claude Code
 jsonl, OpenCode database, Hermes's session export). Still in the input box: one more Enter, never more. Still
-missing: exit 3 with "use another channel". Every attempt is one line in
+missing: exit 3 with "use another channel". No input box in the window (the tool is still starting): `send` waits
+30 s for it, for Hermes 120 s (`send.box_wait_seconds`, `send.box_wait_by_tool`), then refuses and pastes nothing; a
+window where the tool has exited to a shell is refused at once. Two sends to one session at the same time go one
+after the other (the second waits up to `send.lock_wait_seconds`, 180). Every attempt is one line in
 `<state_dir>/deliveries.tsv`.
 
 `inbox` scans only the logs of sessions the registry lists as live, so a session with a

@@ -73,6 +73,9 @@ ASKING = {
 }
 
 
+QUICK = {"verify_seconds": 0.3, "poll_seconds": 0.05, "enter_delay": 0}
+
+
 class TestBox(D):
     def read(self, shot):
         return dispatch.input_box_detail(config.load(), screen=shot[0], cursor=shot[1], tool="hermes")
@@ -108,6 +111,13 @@ class TestBox(D):
         self.assertEqual(q(" 1 个排队中 · Ctrl+R 展开 · 下一条：[op -> h1 - #abcd1234] say it"), "queued")
         self.assertEqual(q(), "")                                # only shown as sent
         self.assertEqual(q(" next: [op -> h1 - #abcd1234] 排队中"), "")    # the word is the message's own
+
+    def test_running_turn_and_no_box(self):
+        self.assertTrue(self.read(EMPTY["working"]).get("busy"))
+        self.assertFalse(self.read(EMPTY["placeholder"]).get("busy"))
+        self.assertFalse(self.read(EMPTY["a profile's name"]).get("busy"))
+        self.assertTrue(self.read(TYPED["exited, a shell"][0]).get("guess"))
+        self.assertFalse(self.read(TYPED["typed"][0]).get("guess"))
 
     def test_other_tools_do_not_take_italics_for_a_hint(self):
         box = "\n".join(["─" * 40, "❯ " + hint("words"), "─" * 40])
@@ -275,9 +285,9 @@ class TestSend(H):
         with mock.patch.dict(os.environ, {"SHEPHERD_BIN_HERMES": "hermes"}):
             self.assertEqual((self.ad().paste_loses("✓"), self.ad().paste_text("→")), ("", "→"))
 
-    def after_resume(self, *dock):
+    def after_resume(self, *dock, box=STEER):
         os.environ["FAKE_TMUX_SUBMIT"] = "never"
-        self.live(screen([STEER], 4, above=dock or ["  output"], rule=LONG))
+        self.live(screen([box], 4 if box == STEER else 2, above=dock or ["  output"], rule=LONG))
         with mock.patch.object(dispatch, "msg_id", return_value="abcd1234"):
             code = self.sh("send", "h1", "--text", "hi", "--from", "op")
         return code, self.deliveries()[-1]["result"]
@@ -291,8 +301,21 @@ class TestSend(H):
         self.assertEqual(self.after_resume(head, " 1. something else", "   +3 个"), (0, "sent-unverified"))
         self.assertIn("do not send it again", self.out)
 
-    def test_no_queue_is_not_delivered(self):
-        self.assertEqual(self.after_resume(), (3, "not-delivered"))
+    def test_no_queue_and_no_turn_is_not_delivered(self):
+        self.assertEqual(self.after_resume(box=IDLE), (3, "not-delivered"))
+        self.assertIn("did not take it", self.out)
+
+    def test_a_running_turn_that_has_not_recorded_it_is_not_a_failure(self):
+        self.cfg(send=dict(QUICK, turn_wait_seconds=0.3))
+        self.assertEqual(self.after_resume(), (0, "sent-unverified"))
+        self.assertIn("while a turn runs", self.out)
+
+    def test_recorded_only_after_the_check(self):
+        # the second of two messages: Hermes takes it when the turn the first one started has ended
+        self.cfg(send=dict(QUICK, turn_wait_seconds=20))
+        t0 = time.time()
+        with mock.patch.object(adapters.Hermes, "transcript_has", lambda *a: time.time() - t0 > 3):
+            self.assertEqual(self.after_resume(), (0, "verified"))
 
     def test_question_open_nothing_pasted(self):
         self.live(ASKING["approval"])

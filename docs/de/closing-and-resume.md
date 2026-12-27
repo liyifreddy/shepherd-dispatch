@@ -55,8 +55,8 @@ shepherd resume --all-live -n
   wird erkannt (`resume.summary_box`) und mit `choose` beantwortet (Standard `full`; `summary`; `ask` lässt
   sie stehen); erst dann heißt es „resumed … picked …“. Bleibt sie stehen, heißt es „nicht fortgesetzt:
   steht im Auswahlfenster“, und `--send` schickt nichts.
-  `--send DATEI` schickt jedem geöffneten Fenster dieselbe Nachricht wie `shepherd send` (auch wenn das
-  Eingabefeld nicht rechtzeitig erkannt wurde; send lehnt getippten Text weiter ab und prüft das Transkript). Am Ende
+  `--send DATEI` schickt jedem geöffneten Fenster dieselbe Nachricht wie `shepherd send` (fehlte das
+  Eingabefeld, wartet send noch einmal darauf und lehnt dann ab; auch getippten Text lehnt es ab, und es prüft das Transkript). Am Ende
   eine Tabelle: Name · fortgesetzt / nicht fortgesetzt · Fenster · Grund. `--max N` begrenzt weiter einen
   Aufruf (`resume.max_batch`, 0 = alle).
 - Bevor ein Fenster öffnet, gilt sein Log bis zum aktuellen Ende als gelesen (mit den Fingerabdrücken

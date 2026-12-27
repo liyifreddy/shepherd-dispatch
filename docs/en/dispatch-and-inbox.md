@@ -64,6 +64,7 @@ the session reads it when its turn ends; do not send it again.
 The input box is read with colours (`capture-pane -e`) and the cursor: text before the cursor is typed;
 text after it is a hint only when drawn as the tool draws hints (Claude Code, Codex: dim; opencode: its
 placeholder in the footer's muted colour; Hermes: italic, in one colour; `send.ghost_sgr` adds colours). Anything unclear is refused.
+Without an input box on screen `send` waits for one (30 s, Hermes 120 s), then refuses; into a shell it never pastes.
 Details: [`../dispatch.md`](../dispatch.md).
 
 A reply starts with a header naming the receiver, and ends with "If you are not <name>, answer only

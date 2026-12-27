@@ -989,6 +989,11 @@ def cmd_resume(cfg, a):
     if a.nudge and done:
         time.sleep(cfg["resume"]["nudge_wait"] if a.nudge_wait is None else a.nudge_wait)
         for r, win in done:
+            det, why = dispatch.await_box(cfg, dict(r, window=win))
+            if why:
+                print("nudge %s · not sent: %s" % (r["name"], why))
+                code = code or 3
+                continue
             text = (a.nudge_text or cfg["resume"]["nudge"]).format(name=r["name"], log=r["log_path"] or "(no log)")
             ok = tmux(cfg, "send-keys", "-t", win, "-l", text).returncode == 0 \
                 and tmux(cfg, "send-keys", "-t", win, "Enter").returncode == 0
@@ -1064,7 +1069,7 @@ def verify_opened(cfg, opened):
             alive = dispatch.window_alive(cfg, w)
             # input box first, then the choice box: the choice box's marked line also reads as an input
             # box, so a box drawn between the two looks is still caught by the second
-            ready = alive and (not cfg["send"].get("input_re") or dispatch.input_box(cfg, w) is not None)
+            ready = alive and (not cfg["send"].get("input_re") or dispatch.box_seen(cfg, w, left[w][0]["tool"]))
             box = dispatch.resume_choice(cfg, w) if alive else None
             if not alive:
                 res[w] = (False, "window exited right after the resume (look: tmux capture-pane -p -t %s)" % w)
