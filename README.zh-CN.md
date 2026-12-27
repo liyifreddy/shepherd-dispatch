@@ -125,9 +125,10 @@ shepherd eod --handover [-n]      # 总务交接：照清单走、生成下一�
 和别的工具不一样的地方：
 
 - **会话名**：Hermes 会自己给会话起标题，第一句话写什么名字都不算数。shepherd 一认到会话就用 `hermes sessions rename` 改成会话名，这样改的标题 Hermes 不会再盖掉。标题不能重复：旧会话占着这个名字时，新的叫「名字 (id 开头几位)」。
-- **它正忙时**，送去的话直接进正在跑的这一轮（Hermes 默认的 `busy_input_mode`），不排队。它在问问题时（审批、选项）`send` 拒发：这时按 Enter 等于替你回答。
+- **它正忙时**，送去的话直接进正在跑的这一轮（Hermes 默认的 `busy_input_mode`）。有时会排队：会话在一轮中间断掉，`resume` 之后 Hermes 先把那一轮做完，这时送去的话排在它屏上的队列里，`send` 报 `queued`，别重发。它在问问题时（审批、选项）`send` 拒发：这时按 Enter 等于替你回答。
 - **字符**：往 Windows 程序里贴，`→`、`·`、`“ ”`、`✓` 这类符号会丢（各种文字和全角标点不丢）。常见的 `send` 换成 ASCII 写法；有别的符号时整段存成文件，让 Hermes 去读。
-- **路径**：Hermes 看到的是 Windows 路径，所以起跑话末尾会加一段说明 WSL 路径怎么对应（`adapters.hermes.prompt_note`，写 `""` 就不加）。WSL 里面的文件它的文件工具能读不能写；日志放在 `/mnt/<盘符>` 下最省事。- **会话记录**：都经 `hermes sessions` 读，一次约一秒；用量和窗口是 Hermes 状态栏上的那两个数。它不给的（特别长的会话）标「未知」。
+- **路径**：Hermes 看到的是 Windows 路径，所以起跑话末尾会加一段说明 WSL 路径怎么对应（`adapters.hermes.prompt_note`，写 `""` 就不加）。WSL 里面的文件它的文件工具能读不能写；日志放在 `/mnt/<盘符>` 下最省事。
+- **会话记录**：都经 `hermes sessions` 读，一次约一秒；用量和窗口是 Hermes 状态栏上的那两个数。它不给的（特别长的会话）标「未知」。
 
 ## 总务技能包和 shepherd up
 

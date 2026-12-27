@@ -28,6 +28,7 @@
   `send` with the delivery check, `usage`, reply times, and `run` (one-shot, `hermes -z`, which approves every
   command). Sessions are read through `hermes sessions`, never from its database. Its input box has its own
   rule (hints are italic, in one colour); while Hermes asks something, `send` refuses and presses no Enter.
+  A message that waits in the queue Hermes shows (after `resume` of a session cut off in a turn) is `queued`.
   Symbols a paste into a Windows program loses are written in ASCII, or the message goes by file.
 - `start.remote_control` (default false): worker sessions opened by `start`, `resume` and `up` have Claude
   Code's Remote Control on, each under its own name in the Claude app. A role's own `remote_control` wins.

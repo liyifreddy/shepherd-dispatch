@@ -221,7 +221,7 @@ you register the name by hand so the inbox lists its log.
   not yourself, when you pass something on.
 - Exit 0 = seen in the receiver's transcript, or `queued`: the receiver was busy and the message waits
   in its queue (Claude Code "Queued", opencode pending); it is read when that turn ends, do not send it
-  again. A busy Hermes takes it into the running turn. "waits for an answer": Hermes is asking something;
+  again. A busy Hermes takes it into the running turn (just resumed: "queued"). "waits for an answer": Hermes is asking something;
   tell the user, do not press Enter. Exit 3 = not seen: check the window (a permission prompt
   or a typed half-line blocks it; `send` refuses to press anything into a non-empty input box) and
   report; never press "yes" on a permission prompt for a session.

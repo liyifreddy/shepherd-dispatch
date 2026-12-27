@@ -3,6 +3,7 @@ resume / one-shot, and what a paste into a Windows program loses. Hermes is a fa
 the screens are the ones Hermes 1.1 draws."""
 import json
 import os
+import re
 import sys
 import time
 from unittest import mock
@@ -23,16 +24,24 @@ def hint(text, colour=GOLD):
     return E + "[3m" + E + "[" + colour + "m" + text + E + "[0m"
 
 
-def screen(rows, x, row=0, above=("  output",), icon="☤", working=""):
+def screen(rows, x, row=0, above=("  output",), icon="☤", working="", rule=None):
     """Output, the box between two rules (the upper one carries the session's name), the status line."""
     head = list(above) + [E + "[" + GREY + "m──" + working + "─" * 20 + " " + E + "[38;2;218;165;32mname " + E + "["
-                          + GREY + "m─"]
+                          + GREY + "m─" if rule is None else rule]
     foot = [E + "[" + GREY + "m" + "─" * 60 + E + "[39m",
             E + "[38;2;192;192;192m " + icon + " " + E + "[1mmodel" + E + "[0m · 17K/1M · 2%"]
     return "\n".join(head + list(rows) + foot), (x, len(head) + row)
 
 
+# what Hermes 1.1 draws over its box, 80 columns wide, while a long command runs: no more dashes than these two
+LONG = (E + "[" + GREY + "m── " + E + "[1m" + E + "[38;2;255;191;0m⠴ " + E + "[0m💻 wsl.exe -e bash -lc \"echo 'one two three "
+        "four five six seven eight n...")
+NAMED = E + "[" + GREY + "m─── a name that is as long as the window is wide ─"
+STEER = BUSY + "输入以改变本轮方向 · Tab 排到之后" + E + "[0m"
+
 EMPTY = {
+    "working, a long command": screen([STEER], 4, rule=LONG),
+    "a long name": screen([IDLE + hint("Ask")], 2, rule=NAMED),
     "placeholder": screen([IDLE + hint("解释这个错误以及如何修复")], 2),
     "placeholder in another skin": screen([IDLE + hint("Ask me anything", "38;2;90;120;200")], 2),
     "suggestion": screen([IDLE + hint("Now say three.  Tab")], 2),
@@ -42,6 +51,8 @@ EMPTY = {
     "an earlier message above": screen([IDLE + hint("Ask")], 2, above=["─" * 40, "❯ an older message", "─" * 40]),
 }
 TYPED = {
+    "typed under a long command": (screen([BUSY + E + "[0mwait"], 8, rule=LONG), "wait"),
+    "sign scrolled away under a long command": (screen(["row %d" % i for i in range(8)], 5, 7, rule=LONG), "row 0 row 1"),
     "typed": (screen([IDLE + E + "[39mhello 你好"], 12), "hello"),
     "cursor moved back": (screen([IDLE + E + "[39mhello 你好"], 2), "hello"),
     "second line": (screen([IDLE + E + "[39mfirst", "second line"], 11, 1), "first second line"),
@@ -54,6 +65,7 @@ TYPED = {
     "exited, a shell": (("Bye\n\nme@host:~$ ", (11, 2)), "me@host"),
 }
 ASKING = {
+    "approval under a long command": screen([hint("⚠ ❯ ")], 4, rule=LONG),
     "approval": screen([hint("⚠ ❯ ")], 4),
     "a choice": screen([hint("? ❯ ")], 4, above=["│ ▸ A or B?  │", "│   ❯ 1. A   │", "╰────────────╯"]),
     "a secret": screen([E + "[39m🔑 ❯ " + hint("enter the value")], 5),
@@ -79,6 +91,23 @@ class TestBox(D):
         for k, shot in ASKING.items():
             d = self.read(shot)
             self.assertTrue(d and d.get("asks") and d["text"], (k, d))
+
+    def test_the_queue_over_the_box(self):
+        def q(*dock, rule=LONG, text="[op -> h1 - #abcd1234]\nsay it"):
+            shot = screen([STEER], 4, above=["────", "❯ [op -> h1 - #abcd1234]", "say it", "────"] + list(dock), rule=rule)
+            return dispatch._hermes_queue(re.sub(r"\x1b\[[0-9;]*m", "", shot[0]).splitlines(), "abcd1234", text)
+        mine, other = " 1. [op -> h1 - #abcd1234] say it", " 1. [IMPORTANT: Background process ended"
+        for head in (" 队列 · 1 个排队中 · /queue list · Ctrl+R 折叠", " Queue · 1 queued · /queue list · Ctrl+R collapse",
+                     " Warteschlange · 1 wartend · /queue list"):
+            self.assertEqual(q(head, mine), "queued", head)
+            self.assertEqual(q(head, mine, rule=None), "queued", head)
+            self.assertEqual(q(head, other), "", head)           # a queue, but nothing says this message is in it
+            self.assertEqual(q(head, other, "   +2 more"), "hidden", head)
+            self.assertEqual(q(head, " 1. [op -> h1 - #ab…"), "hidden", head)
+        self.assertEqual(q(" 1 queued · Ctrl+R restore · next: [op -> h1 - #abcd1234] say it"), "queued")
+        self.assertEqual(q(" 1 个排队中 · Ctrl+R 展开 · 下一条：[op -> h1 - #abcd1234] say it"), "queued")
+        self.assertEqual(q(), "")                                # only shown as sent
+        self.assertEqual(q(" next: [op -> h1 - #abcd1234] 排队中"), "")    # the word is the message's own
 
     def test_other_tools_do_not_take_italics_for_a_hint(self):
         box = "\n".join(["─" * 40, "❯ " + hint("words"), "─" * 40])
@@ -245,6 +274,25 @@ class TestSend(H):
         self.assertEqual(self.ad().paste_loses("中文，。：（）「」éαß ascii"), "")
         with mock.patch.dict(os.environ, {"SHEPHERD_BIN_HERMES": "hermes"}):
             self.assertEqual((self.ad().paste_loses("✓"), self.ad().paste_text("→")), ("", "→"))
+
+    def after_resume(self, *dock):
+        os.environ["FAKE_TMUX_SUBMIT"] = "never"
+        self.live(screen([STEER], 4, above=dock or ["  output"], rule=LONG))
+        with mock.patch.object(dispatch, "msg_id", return_value="abcd1234"):
+            code = self.sh("send", "h1", "--text", "hi", "--from", "op")
+        return code, self.deliveries()[-1]["result"]
+
+    def test_in_the_queue_after_a_resume(self):
+        head = " 队列 · 1 个排队中 · /queue list · Ctrl+R 折叠"
+        self.assertEqual(self.after_resume(head, " 1. [op -> h1 - #abcd1234] hi"), (0, "queued"))
+
+    def test_queue_that_does_not_show_the_message(self):
+        head = " 队列 · 4 个排队中 · /queue list · Ctrl+R 折叠"
+        self.assertEqual(self.after_resume(head, " 1. something else", "   +3 个"), (0, "sent-unverified"))
+        self.assertIn("do not send it again", self.out)
+
+    def test_no_queue_is_not_delivered(self):
+        self.assertEqual(self.after_resume(), (3, "not-delivered"))
 
     def test_question_open_nothing_pasted(self):
         self.live(ASKING["approval"])

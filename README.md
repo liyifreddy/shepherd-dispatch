@@ -153,14 +153,17 @@ What differs from the other tools:
 - **Name.** Hermes titles a session by itself, whatever its first line says. shepherd sets the title with
   `hermes sessions rename` as soon as it has found the session; Hermes does not replace a title set that way.
   Titles are unique: if an older session holds the name, the new one is called `name (start of its id)`.
-- **A busy session** takes a message into the turn that is running (Hermes's default `busy_input_mode`), it
-  does not queue it. While Hermes asks something (an approval, a choice), `send` refuses: an Enter would answer it.
+- **A busy session** takes a message into the turn that is running (Hermes's default `busy_input_mode`).
+  After `resume` of a session that was cut off in a turn it waits instead: Hermes ends that turn first and shows
+  the message in its queue; `send` then says `queued`, do not send it again. While Hermes asks something (an
+  approval, a choice), `send` refuses: an Enter would answer it.
 - **Characters.** A paste into a Windows program loses symbols such as `→`, `·`, `“ ”` or `✓` (letters of any script and
   full-width punctuation arrive). `send` writes the common ones in ASCII; a message with others goes into a file,
   and Hermes is told to read it.
 - **Paths.** Hermes sees Windows paths, so a line that explains the WSL ones is added to its launch prompt
   (`adapters.hermes.prompt_note`; `""` = none). Its file tools can read files inside WSL but not write them;
-  logs under `/mnt/<drive>` are the easy case.- **Records.** Everything is read through `hermes sessions`, about a second per call; tokens and window are the
+  logs under `/mnt/<drive>` are the easy case.
+- **Records.** Everything is read through `hermes sessions`, about a second per call; tokens and window are the
   numbers of Hermes's own status line. What it does not give (a very long session) is "unknown".
 
 ## Operator skill and shepherd up

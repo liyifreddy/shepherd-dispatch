@@ -513,6 +513,15 @@ HERMES_ROWS = 8         # its box grows to this many lines, then scrolls
 _HERMES_SIGN = re.compile(r"^(?P<state>[^❯>$#›»→]{0,24}?)[❯>$#›»→](?:[ \xa0]|$)")
 
 
+_HERMES_TOP = re.compile(r"^─(?:─ [⠀-⣿] |─* .* ─\s*$)")
+
+
+def _hermes_top(line):
+    """The rule over Hermes's box. It also carries what Hermes is doing ("── ⠹ running a command · 14s ───") and
+    the session's name ("─── name ─"); a long command or name leaves hardly any dashes of it."""
+    return _is_rule(line) or bool(_HERMES_TOP.match(line))
+
+
 def _hermes_rows(cells, plain, cy):
     """Hermes's box, between two rules: the prompt sign, then lines that are not indented; under the lower
     rule its status line, which starts with an icon ("☤ model · 17K/1M · ..."). While it works the sign has that
@@ -524,7 +533,7 @@ def _hermes_rows(cells, plain, cy):
     if low is not None:
         for i in range(low - 1, max(low - HERMES_ROWS, 1) - 1, -1):
             m = _HERMES_SIGN.match(plain[i])
-            if not m or not _is_rule(plain[i - 1]):
+            if not m or not _hermes_top(plain[i - 1]):
                 continue
             status = next((l.split() for l in plain[low + 1:] if l.strip()), [""])
             marks = [w for w in m.group("state").split() if w != status[0] and not re.fullmatch(r"[\w.-]+", w)]
@@ -533,12 +542,41 @@ def _hermes_rows(cells, plain, cy):
                 return rows, "asks"
             rows[i] = cells[i][m.end():]
             return rows, "prompt"
-        top = next((i for i in range(low - 1, -1, -1) if _is_rule(plain[i])), None)
+        top = next((i for i in range(low - 1, -1, -1) if _hermes_top(plain[i])), None)
         if top is not None and 0 < low - top - 1 <= HERMES_ROWS and any(plain[i].strip() for i in range(top + 1, low)):
             return {i: cells[i] for i in range(top + 1, low)}, "prompt"     # the sign is scrolled away
     if cy is not None and cy < n and plain[cy].strip():
         return {cy: cells[cy]}, "prompt"        # e.g. Hermes has exited and a shell is there: do not paste
     return None, ""
+
+
+_HERMES_COUNT = re.compile(r"(?i)\bqueued\b|排队中|排隊中")
+
+
+def _hermes_queue(plain, mid, text):
+    """Is a message just sent in the queue Hermes lists over its box? After `resume` of a session cut off in
+    a turn, Hermes ends that turn first and what is sent meanwhile waits there. -> "queued", "hidden" (there is
+    a queue, but it does not show this message's id: "+2 more", or the line is cut), or "".
+      " Queue · 1 queued · /queue list · ..."      the command is the same in every language
+      "   1. [a -> b · #id] text..."               then "   +2 more" when there are others
+      " ... 1 queued ... · next: [a -> b · #id]"   the same, folded into one line"""
+    low = next((i for i in range(len(plain) - 1, 0, -1) if _is_rule(plain[i])), 0)
+    top = next((i for i in range(low - 1, 0, -1) if _hermes_top(plain[i])), None)
+    if top is None:
+        return ""
+    head = next((i for i in range(top - 1, max(top - 7, -1), -1) if "/queue list" in plain[i]
+                 and "·" in plain[i].split("/queue list")[0]), None)
+    if head is None:
+        line = next((l for l in reversed(plain[:top]) if l.strip()), "")
+        return "queued" if mid in line and _HERMES_COUNT.search(line.split(mid)[0]) else ""
+    flat = " ".join(text.split())
+    for line in plain[head + 1:top]:
+        item = re.match(r"\s+\d+\. (.*?)(…|\.\.\.)?\s*$", line)
+        if item and mid in line:
+            return "queued"
+        if re.match(r"\s+\+\d", line) or item and item.group(2) and item.group(1) and flat.startswith(item.group(1)):
+            return "hidden"
+    return ""
 
 
 def _bar_footer(sc, plain):
@@ -906,6 +944,14 @@ def send(cfg, to, body, sender=None, via="direct", verify_seconds=None, src_path
     cap = _tmux(cfg, "capture-pane", "-p", "-t", r["window"])
     tail = [l for l in cap.stdout.splitlines() if l.strip()][-sc["pane_lines"]:]
     qre = sc.get("queued_re")
+    if r["tool"] == "hermes":
+        qre = None                   # its own list, whatever the language; not a word somewhere in its output
+        q = "" if input_box(cfg, r["window"], r["tool"]) else _hermes_queue(cap.stdout.splitlines(), mid, text)
+        if q == "queued":
+            return done(True, "queued", mid, "in %s's queue on its screen; read when the running turn ends" % to, n)
+        if q:
+            return done(True, "sent-unverified", mid, "submitted; %s has a queue on its screen that does not show this "
+                        "message's id: do not send it again, look there" % to, n)
     if qre and any(mid in l for l in tail) and any(re.search(qre, l) for l in tail):
         return done(True, "queued", mid, "shown as queued in %s's window (busy); read when its turn ends" % to, n)
     if extra:

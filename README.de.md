@@ -160,14 +160,17 @@ Was anders ist als bei den übrigen Werkzeugen:
 - **Name.** Hermes betitelt eine Session selbst, egal was in der ersten Zeile steht. shepherd setzt den Titel mit
   `hermes sessions rename`, sobald es die Session gefunden hat; einen so gesetzten Titel ersetzt Hermes nicht.
   Titel sind eindeutig: Trägt eine ältere Session den Namen, heißt die neue `Name (Anfang ihrer ID)`.
-- **Eine beschäftigte Session** nimmt eine Nachricht in die laufende Runde auf (Vorgabe `busy_input_mode` von Hermes),
-  statt sie einzureihen. Während Hermes etwas fragt (Freigabe, Auswahl), lehnt `send` ab: Ein Enter wäre die Antwort.
+- **Eine beschäftigte Session** nimmt eine Nachricht in die laufende Runde auf (Vorgabe `busy_input_mode` von Hermes).
+  Nach `resume` einer mitten in einer Runde abgebrochenen Session wartet sie dagegen: Hermes beendet zuerst diese
+  Runde und zeigt die Nachricht in seiner Warteschlange; `send` meldet dann `queued`, nicht noch einmal senden.
+  Während Hermes etwas fragt (Freigabe, Auswahl), lehnt `send` ab: Ein Enter wäre die Antwort.
 - **Zeichen.** Beim Einfügen in ein Windows-Programm gehen Symbole wie `→`, `·`, `“ ”` oder `✓` verloren (Buchstaben jeder
   Schrift und vollbreite Satzzeichen kommen an). Die gängigen schreibt `send` in ASCII; eine Nachricht mit anderen
   kommt in eine Datei, die Hermes lesen soll.
 - **Pfade.** Hermes sieht Windows-Pfade; der Start-Prompt bekommt deshalb eine Zeile, die die WSL-Pfade erklärt
   (`adapters.hermes.prompt_note`; `""` = keine). Dateien innerhalb von WSL können seine Dateiwerkzeuge lesen, aber
-  nicht schreiben; am einfachsten liegen Logs unter `/mnt/<Laufwerk>`.- **Aufzeichnungen.** Alles wird über `hermes sessions` gelesen, etwa eine Sekunde pro Aufruf; Tokens und Fenster sind die
+  nicht schreiben; am einfachsten liegen Logs unter `/mnt/<Laufwerk>`.
+- **Aufzeichnungen.** Alles wird über `hermes sessions` gelesen, etwa eine Sekunde pro Aufruf; Tokens und Fenster sind die
   Zahlen aus der Statuszeile von Hermes. Was es nicht liefert (eine sehr lange Session), ist „unbekannt“.
 
 ## Operator-Skill und shepherd up

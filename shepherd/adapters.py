@@ -966,7 +966,7 @@ class Hermes(Adapter):
         return None if rows is None else any(needle in str(r.get("text") or "") for r in rows or [])
 
     def transcript_queued(self, cwd, native_id, needle):
-        return None                 # a message sent to a busy Hermes goes into the running turn, not a queue
+        return None                 # its queue is on its screen only: dispatch._hermes_queue
 
     def last_turn(self, cwd, native_id):
         d = self.export(native_id)
