@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 (2026-12-28)
 
 ### Changed
 - Hermes: while it runs a turn, `send` and `relay` press Tab instead of Enter, so the message waits in Hermes's queue
