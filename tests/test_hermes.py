@@ -341,6 +341,81 @@ class TestSend(H):
         with mock.patch.object(adapters.Hermes, "transcript_has", lambda *a: time.time() - t0 > 3):
             self.assertEqual(self.after_resume(), (0, "verified"))
 
+    def question_after_the_key(self, *dock, box=hint("⚠ ❯ "), args=()):
+        """A turn runs; right after the key that submits the message Hermes opens an approval."""
+        os.environ["FAKE_TMUX_SUBMIT"] = "never"
+        self.live(EMPTY["working"])
+        real = dispatch._submit
+
+        def submit(cfg, r, steer):
+            key = real(cfg, r, steer)
+            self.live(screen([box], 4, above=dock + ("╭─ Hermes ─╮", "│ ▸ A or B? │", "╰──────────╯", "  Enter"), rule=LONG))
+            return key
+        with mock.patch.object(dispatch, "msg_id", return_value="abcd1234"), \
+                mock.patch.object(dispatch, "_submit", submit):
+            code = self.sh("send", "h1", "--text", "hi", "--from", "op", *args)
+        self.assertNotIn("nothing pressed", self.out + self.err)
+        return code, self.deliveries()[-1]["result"]
+
+    def test_queued_and_then_a_question(self):
+        # the list of the queue is hidden while a question is open; the line printed at the Tab is still there
+        self.assertEqual(self.question_after_the_key("  已排入下一回合：[op -> h1 - #abcd1234]", "hi"), (0, "queued"))
+        self.assertEqual(self.keys(), ["Tab"])
+
+    def test_the_line_that_says_queued(self):
+        text = "[a long name of a sender -> h1 - #abcd1234]\nsay it"
+
+        def said(*lines, text=text):
+            return dispatch._hermes_said_queued(["  output"] + list(lines) + ["────"], "abcd1234", text)
+        self.assertTrue(said("  Queued for the next turn: [a long name of a sender -> h1 - #abcd1234]", "say it"))
+        self.assertTrue(said("  已排入下一回合：[a long name of", " a sender -> h1 - #abc", "d1234]", "say it"))      # a narrow window
+        self.assertTrue(said("  Queued for the next turn: [a -> h1 - #abcd1234]", text=""))
+        self.assertFalse(said("  ↪ Redirected current turn: '[a long name of a sender -> h1 - #abcd1234]", "say it'"))
+        self.assertFalse(said("  Queued for the next turn: [a long name of a sender -> h1 - #0000ffff]", "say it"))
+        self.assertFalse(said("  Queued for the next turn: another", "❯ [a long name of a sender -> h1 - #abcd1234]", "say it"))
+        self.assertFalse(said("❯ [a long name of a sender -> h1 - #abcd1234]", "say it"))
+
+    def test_a_question_and_the_message_is_not_seen(self):
+        # it may have been taken, or Hermes put it away and brings it back after the answer
+        for args, key in (((), "Tab"), (("--steer",), "Enter")):
+            open(os.environ["FAKE_TMUX_CALLS"], "w").close()
+            t0 = time.time()
+            self.assertEqual(self.question_after_the_key(args=args), (0, "sent-unverified"))
+            self.assertIn("do not send it again", self.out)
+            self.assertLess(time.time() - t0, 30)                # nobody may answer: not turn_wait_seconds
+            self.assertEqual(self.keys(), [key])
+
+    def test_a_question_that_came_before_the_key(self):
+        box = hint("⚠ ❯ ") + E + "[39m[op -> h1 - #abcd1234] hi"
+        self.assertEqual(self.question_after_the_key(box=box), (3, "not-delivered"))
+        self.assertIn("still in the input box", self.out)
+        self.assertEqual(self.keys(), ["Tab"])
+
+    def test_question_opening_just_before_the_key_gets_no_key(self):
+        for args in ((), ("--steer",)):
+            self.live(EMPTY["working"])
+            open(os.environ["FAKE_TMUX_CALLS"], "w").close()
+            real = dispatch._asks
+
+            def asks(cfg, r):
+                was = real(cfg, r)
+                self.live(ASKING["approval"])
+                return was
+            with mock.patch.object(dispatch, "_asks", asks):
+                self.assertEqual(self.sh("send", "h1", "--text", "hi", *args), 3)
+            self.assertIn("pasted, not submitted", self.deliveries()[-1]["note"])
+            self.assertEqual(self.keys(), [])
+
+    def test_record_that_stays_unreadable_is_not_waited_for(self):
+        self.cfg(send=dict(QUICK, turn_wait_seconds=15))
+        t0 = time.time()
+        with mock.patch.object(adapters.Hermes, "transcript_has", return_value=None), \
+                mock.patch.object(dispatch, "HERMES_UNREAD", 0.5, create=True), \
+                mock.patch.object(dispatch, "_submit", return_value="Tab"):
+            self.assertEqual(self.after_resume(), (0, "sent-unverified"))
+        self.assertLess(time.time() - t0, 10)
+        self.assertIn("could not be read", self.out)
+
     def keys(self):
         with open(os.environ["FAKE_TMUX_CALLS"]) as f:
             return [c[-1] for c in map(json.loads, f) if c[0] == "send-keys"]

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Hermes: a message was reported `not-delivered`, "nothing pressed", when Hermes opened a question right after the key
+  that had submitted it; sent again as told, it arrived twice. `send` now first looks whether Hermes queued or recorded
+  it (`queued` / `verified`; Hermes hides its queue list while a question is open, the line it printed is still there).
+  Not seen in either: `sent-unverified` and not to send it again; still in the input box: `not-delivered`, and says so.
+- Hermes: a question that opened in the moment before the key got an Enter, which answered it. No key is pressed then.
+- Hermes: when its record of the session stays unreadable, `send` says `sent-unverified` after about 15 seconds
+  instead of waiting for all of `send.turn_wait_seconds`.
+
 ## 0.1.8 (2026-12-28)
 
 ### Changed

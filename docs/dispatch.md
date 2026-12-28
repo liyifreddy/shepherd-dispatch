@@ -35,7 +35,8 @@
    Hermes: while a turn runs, step 3 presses Tab, not Enter, and the message waits in Hermes's queue (`queued`);
    `--steer` / `send.hermes_busy: "steer"` press Enter and put it into the turn. A message sent into a running turn may be recorded only when that turn ends. `send` looks until no
    turn runs any more (then `not-delivered`: Hermes can drop a message that comes in just as a turn ends), at most
-   `send.turn_wait_seconds` (60; then `sent-unverified`, exit 0).
+   `send.turn_wait_seconds` (60; then `sent-unverified`, exit 0). A record that cannot be read for 15 seconds, or a
+   question that Hermes opened after the key while the message is seen nowhere: `sent-unverified` at once.
 6. Otherwise looks at the last `send.pane_lines` non-empty lines of the pane. If the id is
    still in the input box, presses Enter **once** more and waits again. Otherwise, or if it
    still does not arrive: `not-delivered`, exit 3, "use another channel". It never keeps pressing.
