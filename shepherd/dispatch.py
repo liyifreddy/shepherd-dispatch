@@ -377,7 +377,7 @@ def await_box(cfg, r, via="direct"):
     while True:
         if _shell_there(cfg, r["window"]):
             return None, SHELL_THERE % r["name"]
-        det = input_box_detail(cfg, r["window"], tool=r["tool"])
+        det = _look(cfg, r)
         if det is not None and not det.get("guess"):
             return det, ""
         if time.time() >= deadline:
@@ -397,20 +397,37 @@ def send_lock(cfg, to, wait):
     d = os.path.join(cfg["state_dir"], "send_locks")
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, hashlib.sha256(to.encode("utf-8")).hexdigest()[:16] + ".lock")
-    with open(p, "a") as fh:
-        if wait > 0:
-            registry.flock_wait(fh, fcntl.LOCK_EX, wait, p)
-        else:
-            registry.flock_wait(fh, fcntl.LOCK_EX, 0.01, p)     # 0 there means: wait for ever
+    with open(p, "a+") as fh:
         try:
+            registry.flock_wait(fh, fcntl.LOCK_EX, wait if wait > 0 else 0.01, p)      # 0 there means: wait for ever
+        except registry.LockBusy as e:
+            fh.seek(0)               # who has it, as it wrote itself: /proc/locks can take too long on a busy machine
+            pid = fh.read().strip()
+            raise registry.LockBusy(p, e.holders or ([(int(pid), "WRITE")] if pid.isdigit() else []), e.waited)
+        try:
+            fh.truncate(0)
+            fh.write(str(os.getpid()))
+            fh.flush()
             yield lambda: fcntl.flock(fh, fcntl.LOCK_UN)
         finally:
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
+def _look(cfg, r):
+    """input_box_detail of r's window; what reads as a question is looked at again, up to 3 times. While Hermes
+    starts a turn its status line is missing for a moment, and the sign "☤ ❯" then looks like that of a question."""
+    d = input_box_detail(cfg, r["window"], tool=r["tool"])
+    for _ in range(3):
+        if not (d and d.get("asks")):
+            break
+        time.sleep(0.3)
+        d = input_box_detail(cfg, r["window"], tool=r["tool"])
+    return d
+
+
 def _asks(cfg, r):
     """True when r's window shows a question of the tool: an Enter now would answer it."""
-    d = input_box_detail(cfg, r["window"], tool=r["tool"]) if r["tool"] == "hermes" else None
+    d = _look(cfg, r) if r["tool"] == "hermes" else None
     return bool(d and d.get("asks"))
 
 
@@ -917,7 +934,7 @@ def send_plan(cfg, to, body, sender=None, via="direct", src_path=None):
 def _submit(cfg, r, steer):
     """Submit what is in the box of r's window. -> the key pressed. Enter, but Tab while Hermes runs a turn: that
     queues the message for after the turn, where Enter puts it into the turn (`steer`)."""
-    det = input_box_detail(cfg, r["window"], tool=r["tool"]) if r["tool"] == "hermes" and not steer else None
+    det = _look(cfg, r) if r["tool"] == "hermes" and not steer else None
     key = "Tab" if det and det.get("busy") else "Enter"
     _tmux(cfg, "send-keys", "-t", r["window"], key)
     return key
@@ -996,7 +1013,7 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go, steer):
         ad = adapters.get(cfg, r["tool"])
         if r["tool"] == "hermes" and box == "":
             let_go()
-            return done(*hermes_settle(cfg, ad, r, mid, "", extra, _wait_most(cfg, via, sc.get("turn_wait_seconds"))), n)
+            return done(*hermes_settle(cfg, ad, r, mid, "", extra, _wait_most(cfg, via, sc.get("turn_wait_seconds")), t0), n)
         wait = sc["verify_seconds"] if verify_seconds is None else verify_seconds
         deadline = time.time() + wait
         while True:
@@ -1051,7 +1068,7 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go, steer):
         extra = "needed a second Enter" if key == "Enter" else "still in the box after Tab, pressed Enter as well"
     elif key == "Tab" and box is not None and not _asks(cfg, r):
         let_go()                     # queued; no key is pressed any more
-        return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds"))), n)
+        return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds")), t0), n)
 
     wait = sc["verify_seconds"] if verify_seconds is None else verify_seconds
 
@@ -1086,7 +1103,7 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go, steer):
         if det is not None and not det.get("asks") and not det.get("guess"):
             if not det["text"]:
                 let_go()             # submitted, no key is pressed any more: the next send may go
-            return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds")),
+            return done(*hermes_settle(cfg, ad, r, mid, text, extra, _wait_most(cfg, via, sc.get("turn_wait_seconds")), t0,
                                        boxed=bool(det["text"])), n)
     if qre and any(mid in l for l in tail) and any(re.search(qre, l) for l in tail):
         return done(True, "queued", mid, "shown as queued in %s's window (busy); read when its turn ends" % to, n)
@@ -1105,23 +1122,27 @@ def _send(cfg, to, body, sender, via, verify_seconds, src_path, let_go, steer):
     return done(False, "not-delivered", mid, "not in transcript nor on screen; use another channel", n)
 
 
-def hermes_settle(cfg, ad, r, mid, text, extra, wait, boxed=False):
+def hermes_settle(cfg, ad, r, mid, text, extra, wait, since, boxed=False):
     """What became of a message that left Hermes's box but is not in its record yet. A message that comes in
     while a turn runs is recorded when Hermes takes it, often only as the next turn, or waits in the queue on
     its screen; one that comes in just as the turn ends Hermes may drop ("cannot confirm that it was delivered").
     So: look until it is found, or no turn runs any more. boxed: it still shows in the box although the keys were
-    pressed; Hermes's screen can stand still for some seconds and take them later.
+    pressed; Hermes's screen can stand still for some seconds and take them later. A record that cannot be read
+    says nothing about the message: that is never "not-delivered". since: when this send began.
     -> (ok, result, id, note) for done()."""
     def note(s):
         return "; ".join(x for x in (extra, s) if x)
 
+    unread = ("submitted, but Hermes's record of this session could not be read, so whether it arrived is not known: "
+              "do not send it again, look at the window")
     deadline = time.time() + wait
     idle = 0
     while True:
         cap = _tmux(cfg, "capture-pane", "-p", "-t", r["window"])
         det = input_box_detail(cfg, r["window"], tool=r["tool"])
         q = _hermes_queue(cap.stdout.splitlines(), mid, text)
-        if ad.transcript_has(r["cwd"], r["native_id"], mid):        # read after the screen, so never older
+        hit = ad.transcript_has(r["cwd"], r["native_id"], mid)      # read after the screen, so never older
+        if hit:
             return True, "verified", mid, note("")
         if q == "hidden" and any(re.match(r"  [^\s❯][^:：]*[:：].*" + re.escape(mid), l) for l in cap.stdout.splitlines()):
             q = "queued"             # past the third of the list; Hermes's line "  Queued for the next turn: [...]"
@@ -1131,13 +1152,20 @@ def hermes_settle(cfg, ad, r, mid, text, extra, wait, boxed=False):
             return True, "sent-unverified", mid, note("submitted; %s has a queue on its screen that does not show this "
                                                       "message's id: do not send it again, look there" % r["name"])
         boxed = bool(boxed and det is not None and det["text"] and not det.get("guess"))
-        idle = idle + 1 if det is not None and not boxed and not det.get("busy") and not det.get("asks") else 0
+        idle = idle + 1 if hit is False and det is not None and not boxed and not det.get("busy") and not det.get("asks") else 0
         if idle >= 3:                # not one look between two turns
+            got, why = find_message(cfg, ad, r, mid, since)
+            if got:
+                return True, got, mid, note(why)
+            if not ad.session_exists(r["cwd"], r["native_id"]):     # no such session, or not readable: looked in vain
+                return True, "sent-unverified", mid, note(unread)
             return False, "not-delivered", mid, note("not in transcript nor on screen, and no turn is running: Hermes "
                                                      "did not take it (it can drop a message that comes in just as a "
                                                      "turn ends); send it again")
         if time.time() >= deadline and boxed:
             return False, "not-delivered", mid, note("still in the input box after %gs; look at the window" % wait)
+        if time.time() >= deadline and hit is None:
+            return True, "sent-unverified", mid, note(unread)
         if time.time() >= deadline:
             return True, "sent-unverified", mid, note("submitted while a turn runs; Hermes has not recorded it yet: do "
                                                       "not send it again before that turn has ended and it is not there")

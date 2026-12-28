@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -126,6 +127,12 @@ class Queue(D):
         self.assertEqual({k: r.result for k, r in res.items()}, {"a": "verified", "b": "verified"}, res)
         self.assertEqual([t.count("message ") for t in self.typed()], [1, 1])
         self.assertEqual({r.note for r in res.values()}, {""})                 # no Enter on the other's text
+
+    def test_names_the_other_when_proc_locks_does_not_answer(self):
+        cfg = self.cfg(send=dict(FAST["send"], lock_wait_seconds=0.2))
+        with dispatch.send_lock(cfg, "q1", 1), mock.patch.object(registry, "_read_text", return_value=""):
+            r = dispatch.send(cfg, "q1", "hello")
+        self.assertIn("still running (pid %d" % os.getpid(), r.note)
 
     def test_refused_when_the_other_does_not_end(self):
         cfg = self.cfg(send=dict(FAST["send"], lock_wait_seconds=0.2))

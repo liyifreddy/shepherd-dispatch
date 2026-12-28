@@ -305,6 +305,30 @@ class TestSend(H):
         self.assertEqual(self.after_resume(box=IDLE), (3, "not-delivered"))
         self.assertIn("did not take it", self.out)
 
+    def test_record_not_readable_is_not_a_failure(self):
+        # Tab, the turn ends, and the record does not answer: not known is not "send it again"
+        self.cfg(send=dict(QUICK, turn_wait_seconds=0.6))
+        with mock.patch.object(adapters.Hermes, "transcript_has", return_value=None), \
+                mock.patch.object(dispatch, "_submit", return_value="Tab"):
+            self.assertEqual(self.after_resume(box=IDLE), (0, "sent-unverified"))
+        self.assertIn("do not send it again", self.out)
+        self.assertNotIn("; send it again", self.out)
+
+    def test_record_readable_again_is_used(self):
+        self.cfg(send=dict(QUICK, turn_wait_seconds=20))
+        looks = iter([None] * 5)
+        with mock.patch.object(adapters.Hermes, "transcript_has", lambda *a: next(looks, True)), \
+                mock.patch.object(dispatch, "_submit", return_value="Tab"):
+            self.assertEqual(self.after_resume(box=IDLE), (0, "verified"))
+
+    def test_registered_session_that_hermes_does_not_have(self):
+        self.live(screen([IDLE], 2))
+        registry.update(config.load(), "h1", native_id="local-gone")
+        os.environ["FAKE_TMUX_SUBMIT"] = "never"
+        with mock.patch.object(dispatch, "_submit", return_value="Tab"):
+            self.assertEqual(self.sh("send", "h1", "--text", "hi"), 0, self.err)
+        self.assertEqual(self.deliveries()[-1]["result"], "sent-unverified")
+
     def test_a_running_turn_that_has_not_recorded_it_is_not_a_failure(self):
         self.cfg(send=dict(QUICK, turn_wait_seconds=0.3))
         self.assertEqual(self.after_resume(), (0, "sent-unverified"))
@@ -368,6 +392,23 @@ class TestSend(H):
         with mock.patch.object(dispatch, "await_box", return_value=({"text": "", "raw": "", "reading": ""}, "")):
             self.assertEqual(self.after_resume(box=BUSY + E + "[0mhi"), (3, "not-delivered"))
         self.assertIn("still in the input box", self.out)
+
+    def test_turn_starting_is_no_question(self):
+        # the frame Hermes draws first: the sign and the rule of the new turn, no status line yet
+        text, cur = screen([STEER], 4, working=" ⠴ working... · 0s ")
+        half = "\n".join(text.split("\n")[:-1])
+        real, looks = dispatch.input_box_detail, []
+
+        def detail(cfg, window=None, **kw):
+            looks.append(1)
+            return real(cfg, screen=half if len(looks) == 1 else text, cursor=cur, tool="hermes")
+        r = {"window": "agents:h1", "tool": "hermes", "name": "h1"}
+        self.assertTrue(real(config.load(), screen=half, cursor=cur, tool="hermes").get("asks"))
+        with mock.patch.object(dispatch, "input_box_detail", detail):
+            self.assertFalse(dispatch._asks(config.load(), r))
+            looks.clear()
+            with mock.patch.object(dispatch, "_tmux"):
+                self.assertEqual(dispatch._submit(config.load(), r, False), "Tab")
 
     def test_question_open_nothing_pasted(self):
         self.live(ASKING["approval"])

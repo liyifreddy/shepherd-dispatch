@@ -9,6 +9,11 @@
 - `examples/zh/config.json`: the name suffix `hm` for Hermes, in `naming.tool_suffix` and `naming.pattern`.
 
 ### Fixed
+- Hermes: when its record of the session cannot be read after a message was queued with Tab, `send` says
+  `sent-unverified` and not to send it again. Before, it said `not-delivered` and "send it again".
+- Hermes: the half-drawn screen at the start of a turn was read as an open question, and the message stayed unsent
+  in the box. What looks like a question is now looked at again before it counts.
+- `send` refused because another send runs: the note names that one's pid also when `/proc/locks` is slow to answer.
 - Hermes: a message was reported `not-delivered` when Hermes's screen stood still for some seconds with the text in the
   box and took the key afterwards; and only `sent-unverified` when it was past the third in the queue it lists.
 - `send`, `relay`, `resume --send` and `resume --nudge` paste only into an input box they see, for every tool.

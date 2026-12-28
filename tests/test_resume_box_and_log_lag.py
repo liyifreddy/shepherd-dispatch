@@ -186,7 +186,7 @@ class LogLag(BaseResume):
         self.talk("t2", now - 1200, now - 900, now - 1500)
         self.cfg(**{"operator": {"role": "operator"}})
         self.assertEqual(self.sh("status"), 0)
-        self.assertRegex(self.out, r"t2 .*· t2 replied \d\d:\d\d, log last written \d\d:\d\d")
+        self.assertRegex(self.out, r"t2 .*· t2 replied (\d\d-\d\d )?\d\d:\d\d, log last written (\d\d-\d\d )?\d\d:\d\d")   # the day only when not today
         self.assertEqual(self.sh("inbox", "unread"), 0)
         self.assertIn("REPLIED AFTER ITS LOG: t2 replied", self.out)
         self.assertEqual(self.sh("close", "t2"), 3)

@@ -126,7 +126,8 @@ def flock_wait(fileobj, mode, timeout, lock_path):
             if e.errno not in (11, 35):      # EAGAIN / EWOULDBLOCK on BSDs
                 raise
         if time.time() - t0 >= timeout:
-            raise LockBusy(lock_path, flock_holders(lock_path), time.time() - t0)
+            waited = time.time() - t0        # before the look at who holds it, which can take a second
+            raise LockBusy(lock_path, flock_holders(lock_path), waited)
         time.sleep(pause)
         pause = min(pause * 2, 0.2)
 
