@@ -171,8 +171,8 @@ Windows 走 WSL。总务的设置在配置的 `roles.operator` 和 `operator` �
 | `usage` | 各在跑会话的上下文用量（读会话记录），窗口大小用工具自己的数（Claude Code 是它的自动压缩窗口；Codex、OpenCode、Hermes 读它们自己记的；读不到，或会话已经用得比这个数还多，才用 `usage.context_window`，如 `{"claude-opus-*": 400000}`）、受阻 / 退回次数；到 ~80 % / ~90 % 给一句建议 |
 | `inbox` | 扫登记表里在跑会话的日志，新状态行和请求进一个收件箱文件。没在跑时下一条 shepherd 命令在后台起一个；`--wake` 这时只等标记行 |
 | `status` / `check` | 状态行读进登记表 / 核一份日志 |
-| `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志；表后再给每个「最近 stamp 进的日志和登记的不一样」的会话打一行，带改登记的命令 `relog <名> <日志>` |
-| `close` / `eod` | 关会话和窗口（它在日志最后一次改动之后又回复过时不关，`--force` 才关）；OpenCode 会话顺带关掉 OpenCode 自己界面上的标签（会话不删，旧 `tabs.json` 留在状态目录 `tab-backups/`）/ 收工清单 |
+| `ls` | 打登记表（`--md`、`--tsv`、`--all`、`--long`），已关却还在后台跑的会话也列出来（`closed · STILL RUNNING`）；先打一行「日志之后又回复过」：哪个会话在日志最后一次改动之后又回复过（读各自的会话记录），好让它在转出、提交、换班、关窗之前补进日志；表后再给每个「最近 stamp 进的日志和登记的不一样」的会话打一行，带改登记的命令 `relog <名> <日志>` |
+| `close` / `eod` | 停下会话正在跑的那一轮、关窗、标为已关（它在日志最后一次改动之后又回复过时不关，`--force` 才关）。只关窗口，停得下的只有 Claude Code；OpenCode、Hermes 和带守护进程的 Codex 会在后台接着跑，所以 `close` 会去中断并核实：停了打 `stopped: <id>`，没停住打 `NOT STOPPED, the session still runs: <id>`、退出码 3。OpenCode 会话留在后台的命令，不带 `--force` 只点名、不停；`--keep-window` 什么都不停。OpenCode 会话顺带关掉 OpenCode 自己界面上的标签（会话不删，旧 `tabs.json` 留在状态目录 `tab-backups/`）/ 收工清单 |
 | `resume` | 按原生 id 在原目录续起会话，分批、去掉编辑器带进来的环境变量；Claude Code 弹「Resume from summary」选项框时先替它选（`resume.summary_box.choose`，默认原样续起），选完才算续上 |
 
 ## 传话：`send`、`inbox`、`relay`

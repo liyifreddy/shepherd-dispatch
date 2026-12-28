@@ -5,6 +5,7 @@ and the model that actually answered.
 Claude Code, OpenCode and Hermes Agent are implemented; Codex is headless-only. Other tools plug in
 through config: "adapters": {"mytool": {"class": "my_pkg.my_mod:MyAdapter", ...}}.
 """
+import base64
 import datetime
 import glob
 import importlib
@@ -16,6 +17,9 @@ import sqlite3
 import subprocess
 import time
 import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
 
 
 class Adapter:
@@ -55,6 +59,38 @@ class Adapter:
 
     def session_exists(self, cwd, native_id):
         """True / False if the stored session native_id is there; None if this tool cannot tell."""
+        return None
+
+    # Does a turn go on when the window it was started in is closed? (shepherd/stop.py) If so: the key that interrupts
+    # it in the window, or interrupt() for a tool that is told otherwise.
+    outlives_window = False
+    stop_key = ""
+    stop_by_hand = ""               # what to do when no window shows the turn; {name} {id}
+
+    def may_run(self):
+        """False when no session of this tool can run without a window now."""
+        return True
+
+    def turn_running(self, native_id, window=False):
+        """Does a turn of this session run now? None if this tool cannot tell. window: its window is still open."""
+        return None
+
+    def running(self, ids):
+        """Those of `ids` with a running turn, whose windows are gone."""
+        return {i for i in ids if self.turn_running(i)}
+
+    def interrupt(self, native_id):
+        raise NotImplementedError(self.name)
+
+    def background(self, native_id):
+        """Commands the session left running in the background, as far as the tool tells."""
+        return []
+
+    def stop_background(self, native_id):
+        pass
+
+    def mark(self, native_id):
+        """Something that changes whenever the session's record gets something new."""
         return None
 
     def transcript_has(self, cwd, native_id, needle):
@@ -480,6 +516,112 @@ class OpenCode(Adapter):
         os.replace(tmp, p)
         return gone
 
+    # --- its background service (2.x) runs the turns, not the window. It is asked over HTTP, as OpenCode's own
+    # programs do; not with `opencode api`, which starts a service where none runs.
+    outlives_window = True
+
+    def _service(self):
+        """(url, password) of the service sessions run in, or None: no service, turns end with their window."""
+        args = list(self.opts.get("args", []))
+        if "--standalone" in args:
+            return None
+        for i, a in enumerate(args):
+            if a.startswith("--server"):
+                url = a.partition("=")[2] or (args[i + 1] if i + 1 < len(args) else "")
+                return url.rstrip("/"), os.environ.get("OPENCODE_SERVER_PASSWORD", "")
+        p = os.environ.get("SHEPHERD_OPENCODE_SERVICE") or os.path.join(
+            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "opencode", "service.json")
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+            os.kill(int(d["pid"]), 0)
+            return d["url"].rstrip("/"), d.get("password") or ""
+        except PermissionError:
+            return None                 # that pid is someone else's process by now
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    def _api(self, method, path, **query):
+        """The service's answer as a dict ({} when it has no body), None when it gives none."""
+        at = self._service()
+        if not at:
+            return None
+        q = urllib.request.Request(at[0] + path + ("?" + urllib.parse.urlencode(query) if query else ""), method=method)
+        q.add_header("Authorization", "Basic " + base64.b64encode(("opencode:" + at[1]).encode()).decode())
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # it is on this machine
+            with opener.open(q, timeout=10) as a:
+                d = json.loads(a.read().decode("utf-8") or "{}")
+            return d if isinstance(d, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def _active(self):
+        """Ids of the sessions with a running turn, or None."""
+        if not self._service():
+            return set()
+        d = self._api("GET", "/api/session/active")
+        return set(d["data"]) if d and isinstance(d.get("data"), dict) else None
+
+    def _query(self, sql, args=()):
+        try:
+            c = self._connect()
+            try:
+                return c.execute(sql, args).fetchall()
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return []
+
+    def _tree(self, native_id):
+        """{id: directory} of a session and the sessions its subagents run in."""
+        return dict([(native_id, "")] + self._query(
+            "with recursive t(id) as (select ? union select s.id from session_v2 s join t on s.parent_id = t.id) "
+            "select s.id, s.directory from session_v2 s join t on s.id = t.id", (native_id,)))
+
+    def may_run(self):
+        return self._service() is not None
+
+    def turn_running(self, native_id, window=False):
+        a = self._active()
+        return None if a is None else bool(a & set(self._tree(native_id)))
+
+    def running(self, ids):
+        out, ids = set(), set(ids)
+        for sid in self._active() or ():
+            seen = set()
+            while sid and sid not in seen:
+                seen.add(sid)
+                if sid in ids:
+                    out.add(sid)
+                sid = next((p for (p,) in self._query("select parent_id from session_v2 where id = ?", (sid,))), None)
+        return out
+
+    def interrupt(self, native_id):
+        for sid in (self._active() or set()) & set(self._tree(native_id)):
+            self._api("POST", "/api/session/%s/interrupt" % sid)
+
+    def _shells(self, native_id):
+        tree, out = self._tree(native_id), []
+        if not self._service():
+            return []
+        for d in {x for x in tree.values() if x}:
+            got = (self._api("GET", "/api/shell", **{"location[directory]": d}) or {}).get("data") or []
+            out += [(x["id"], d, x.get("command") or "") for x in got if (x.get("metadata") or {}).get("sessionID") in tree]
+        return out
+
+    def background(self, native_id):
+        return [c for _, _, c in self._shells(native_id)]
+
+    def stop_background(self, native_id):
+        for i, d, _ in self._shells(native_id):
+            self._api("DELETE", "/api/shell/" + i, **{"location[directory]": d})
+
+    def mark(self, native_id):
+        ids = sorted(self._tree(native_id))
+        return self._query("select count(*), max(time_updated) from session_message where session_id in (%s)"
+                           % ",".join("?" * len(ids)), ids)
+
     def _connect(self):
         return sqlite3.connect("file:%s?mode=ro" % self.db_path(), uri=True, timeout=5)
 
@@ -759,6 +901,37 @@ class Codex(Adapter):
                 err = True
         return sid, ("tokens in %d (cached %d) out %d" % (tin, tcache, tout) if tin or tout else ""), err
 
+    # A Codex with its app-server daemon runs the turn there; the window only shows it.
+    outlives_window = True
+    stop_key = "Escape"
+    stop_by_hand = "codex resume {id}, then Esc"
+    RECENT = 600                    # seconds
+
+    def turn_running(self, native_id, window=False):
+        """The last turn in the rollout file has begun and not ended. Without a window that is also what a Codex
+        that was killed leaves behind: then it counts only while the file is being written."""
+        f = self.rollout(native_id)
+        if not f:
+            return None if window else False
+        try:
+            if not window and time.time() - os.path.getmtime(f) > self.RECENT:
+                return False
+            with open(f, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return None
+        end = max(data.rfind(b'"type":"task_complete"'), data.rfind(b'"type":"turn_aborted"'))
+        return data.rfind(b'"type":"task_started"') > end
+
+    def running(self, ids):
+        new = [f for f in glob.glob(os.path.join(self.sessions_dir(), "**", "rollout-*.jsonl"), recursive=True)
+               if time.time() - os.path.getmtime(f) <= self.RECENT]
+        return {i for i in ids if any(i in os.path.basename(f) for f in new) and self.turn_running(i)}
+
+    def mark(self, native_id):
+        f = self.rollout(native_id)
+        return os.path.getsize(f) if f else None
+
     def sessions_dir(self):
         return os.path.join(os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex"), "sessions")
 
@@ -877,6 +1050,28 @@ class Hermes(Adapter):
         except (OSError, subprocess.SubprocessError):
             return path
         return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else path
+
+    # --- the turn runs in Hermes's gateway; the window only shows it
+    outlives_window = True
+    stop_key = "C-c"                # what waits in the queue is taken next, so it can need more than one
+    stop_by_hand = "shepherd resume {name}, send it a line (only then its window shows the running turn), close it again"
+
+    def turn_running(self, native_id, window=False):
+        """Hermes lists what is open in runtime/active_sessions.json; the gateway itself stands there with a session
+        only while it runs a turn of it."""
+        exe = shutil.which(self.bin) or self.bin
+        home = os.environ.get("HERMES_HOME") or (os.path.dirname(os.path.dirname(os.path.abspath(exe))) if self.windows
+                                                 else os.path.expanduser("~/.hermes"))
+        try:
+            with open(os.path.join(home, "runtime", "active_sessions.json"), encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        rows = d.get("entries") if isinstance(d, dict) else None
+        if not isinstance(rows, list):
+            return None
+        return any(isinstance(e, dict) and str(e.get("surface") or "").startswith("gateway")
+                   and str(e.get("session_id") or "").split(":")[-1] == native_id for e in rows)     # "agent:main:local:dm:<id>"
 
     # --- stored sessions
     def _sessions(self, *args):

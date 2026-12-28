@@ -6,7 +6,12 @@
 
 ## Eine Aufgabe, eine Sitzung; danach schließen
 
-`shepherd close <Name>` markiert die Sitzung als geschlossen und schließt ihr Fenster. Hat sie nach der
+`shepherd close <Name>` hält den laufenden Turn an, schließt das Fenster und markiert die Sitzung als
+geschlossen. Nur Claude Code endet mit dem Fenster; OpenCode (Hintergrunddienst), Hermes (Gateway) und Codex (mit
+Daemon) laufen ohne es weiter und werden deshalb unterbrochen: `stopped: <id>`, oder `NOT STOPPED, the session still
+runs: <id>` und Exit 3; `ls` zeigt sie dann als `closed · STILL RUNNING`. Ist das Fenster von Hermes oder Codex schon
+weg, sagt `close`, was von Hand zu tun ist. Befehle, die eine OpenCode-Sitzung im Hintergrund gelassen hat, beendet nur
+`--force`; `--keep-window` hält nichts an. Hat sie nach der
 letzten Änderung ihres Logs noch geantwortet (mehr als `inbox.reply_after_log_minutes`, 5, später; aus
 ihrem Transkript gelesen), schließt `close` nicht und sagt es: das Gesagte fehlt vielleicht im Log. Erst
 nachtragen lassen, dann schließen; `--force` schließt trotzdem. `ls`, `up`, `op` und `inbox unread` zeigen

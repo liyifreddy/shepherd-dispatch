@@ -11,6 +11,8 @@ shepherd close A-1118-ab001-parser-cc            # 标为关闭，关窗
 shepherd close A-1118-ab001-parser-cc --keep-window --note "留着答疑"
 ```
 
+**`close` 关的是什么。** Claude Code 就跑在窗口里，关窗就停。其他几样的窗口只是显示，那一轮跑在后台：OpenCode 2.x 在它的后台服务里，Hermes 在它的 gateway 里，Codex 用守护进程时在守护进程里。所以 `close` 先把那一轮停下再关窗：OpenCode 请后台服务中断（子会话一起），Hermes 在窗口里按 Ctrl+C（排队的话会接着跑，就再按），Codex 按 Esc。然后看着，连续 3 秒没有东西在跑才算停：打 `stopped: <id>`；30 秒还停不住，打 `NOT STOPPED, the session still runs: <id>`，退出码 3；问不出来（`cannot tell …`）也是 3。这几种情况登记表都标已关，只要那一轮还在跑，`ls` 就一直显示 `closed · STILL RUNNING`，再 `close` 一次就再试一次。Hermes 和 Codex 要靠窗口才停得了，窗口已经没了的，`close` 会写明手工怎么停。OpenCode 会话留在后台的命令跑完时，会给会话再开一轮，关了也一样：不带 `--force` 只点名、不动它，带 `--force` 一起停。Hermes、Codex 留在后台的命令不查。`--keep-window` 什么都不停。会话都不删。
+
 `close` 先比一下：会话记录里它最后一次回复（回用户打的或总务贴的话）的时间，和它日志最后一次改动的时间。回复晚了超过 `inbox.reply_after_log_minutes`（5 分钟）就不关、说清楚：那之后说的可能没进日志，而指挥和别的聊天只读日志。先让它补，再关；`--force` 照关。`ls`、`up`、`op`、`inbox unread` 对每个会话都打同一条提示（「日志之后又回复过：…」；`status` 写在那一行后面），转给指挥、提交、换班之前也能看到。读 Claude Code 的会话记录、opencode 的库、codex 的 rollout 文件；读不到的标「回复时间未知」，不瞎报。设 `0` 关掉。
 
 ## 日志的收尾段

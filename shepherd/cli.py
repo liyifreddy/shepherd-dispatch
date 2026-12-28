@@ -40,7 +40,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, adapters, config, dispatch, firstrun, handover, naming, registry, usage
+from . import __version__, adapters, config, dispatch, firstrun, handover, naming, registry, stop, usage
 
 LIVE = ("starting", "unverified", "running", "waiting", "stuck")
 
@@ -586,8 +586,11 @@ SHORT = ["name", "role", "tool", "model", "window", "native_id", "state", "start
 
 def cmd_ls(cfg, a):
     rows = registry.load(cfg)
+    ghosts = set() if a.tsv else stop.closed_but_running(cfg, rows)     # listed also without --all
     if not a.all:
-        rows = [r for r in rows if r["state"] not in ("closed", "failed", "released")]
+        rows = [r for r in rows if r["state"] not in ("closed", "failed", "released") or r["name"] in ghosts]
+    rows = [dict(r, state=r["state"] + " · STILL RUNNING") if r["name"] in ghosts
+            and r["state"] in ("closed", "failed", "released") else r for r in rows]
     if a.tsv:
         print("\t".join(registry.FIELDS))
         for r in rows:
@@ -609,9 +612,13 @@ def cmd_ls(cfg, a):
     print("  ".join(k.ljust(w[k]) for k in cols))
     for r in rows:
         print("  ".join(r[k][:w[k]].ljust(w[k]) for k in cols))
+    if ghosts:
+        print("· closed, but the turn still runs without its window: %s (shepherd close NAME --force stops it)"
+              % " · ".join(sorted(ghosts)))
     role = cfg["operator"]["role"]
     for r in rows:
-        if r.get("role") != role and r["state"] not in dispatch.NOT_CHECKED and r.get("log_path"):
+        if r["name"] not in ghosts and r.get("role") != role and r["state"] not in dispatch.NOT_CHECKED \
+                and r.get("log_path"):
             other = dispatch.other_log_text(cfg, r, dispatch.reply_after_log(cfg, r))
             if other:
                 print("· " + other)
@@ -633,12 +640,18 @@ def cmd_close(cfg, a):
         return 3
     if lag and lag["state"] == "unknown":
         print(dispatch.reply_after_log_text(cfg, r, lag) + "; not checked")
-    msg = ""
+    msg = ended = ""
+    if not a.keep_window:           # before the window goes: two tools are stopped by a key in it
+        if not r["native_id"]:
+            r = dict(r, native_id=backfill_id(cfg, r))
+        ended, said = stop.stop(cfg, r, a.force)
     if r["window"] and ":" in r["window"] and not a.keep_window:
         s, w = r["window"].split(":", 1)
         if w in tmux_windows(cfg, s):
             k = tmux(cfg, "kill-window", "-t", r["window"])
             msg = "window closed" if k.returncode == 0 else "window not closed: " + k.stderr.strip()
+        if ended == "stopped" and stop.closed_but_running(cfg, [dict(r, state="closed")]):
+            ended, said = "running", "NOT STOPPED, the session runs again: %s" % r["native_id"]
     if r["tool"] == "opencode" and r.get("native_id"):
         try:
             n = adapters.get(cfg, "opencode").close_tab(r["native_id"], os.path.join(cfg["state_dir"], "tab-backups"))
@@ -647,10 +660,13 @@ def cmd_close(cfg, a):
         if n:
             msg = (msg + " · " if msg else "") + "opencode tab closed (old tabs.json in %s)" % os.path.join(
                 cfg["state_dir"], "tab-backups")
-    registry.update(cfg, a.name, state="closed", ended=stamp(),
-                    note=(r["note"] + "; " if r["note"] else "") + (a.note or "closed"))
+    bad = ended in ("running", "unknown")
+    if not a.keep_window and said:
+        msg = (msg + " · " if msg else "") + said
+    registry.update(cfg, a.name, state="closed", ended=stamp(), native_id=r["native_id"],
+                    note=(r["note"] + "; " if r["note"] else "") + (a.note or "closed") + ("; not stopped" if bad else ""))
     print("%s closed%s" % (a.name, " · " + msg if msg else ""))
-    return 0
+    return 3 if bad else 0
 
 
 def loose_loops(cfg):
@@ -2491,12 +2507,14 @@ def parser():
     g.add_argument("--tsv", action="store_true")
     s.set_defaults(fn=cmd_ls)
 
-    s = sub.add_parser("close", help="mark a session closed and close its tmux window")
+    s = sub.add_parser("close", help="stop a session's running turn, close its tmux window, mark it closed "
+                                     "(exit 3: the turn could not be stopped)")
     s.add_argument("name")
     s.add_argument("--keep-window", action="store_true")
     s.add_argument("--note")
     s.add_argument("--force", action="store_true",
-                   help="close even when it replied after its log was last written (inbox.reply_after_log_minutes)")
+                   help="close even when it replied after its log was last written (inbox.reply_after_log_minutes); "
+                        "also ends commands an OpenCode session left in the background")
     s.set_defaults(fn=cmd_close)
 
     s = sub.add_parser("eod", help="end-of-day list; --handover walks the operator's hand-over checklist")

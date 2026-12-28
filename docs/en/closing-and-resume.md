@@ -13,6 +13,23 @@ shepherd close A-1118-ab001-parser-cc            # mark closed, close its window
 shepherd close A-1118-ab001-parser-cc --keep-window --note "kept for questions"
 ```
 
+**What `close` ends.** Claude Code runs in its window and ends with it. The others only show the turn there:
+
+| tool | the turn runs in | how `close` stops it |
+|---|---|---|
+| Claude Code | the window | closing the window |
+| OpenCode 2.x | its background service | asks the service to interrupt the session and the sessions of its subagents |
+| Hermes | its gateway | Ctrl+C in the window, again while queued messages follow |
+| Codex | its app-server daemon, when it uses one | Esc in the window |
+
+`close` then watches until nothing has run for 3 seconds: `stopped: <id>`, or `NOT STOPPED, the session still runs:
+<id>` and exit 3 after 30 seconds. `cannot tell whether <id> still runs` is exit 3 too. The row is closed either way,
+and `ls` goes on showing it as `closed · STILL RUNNING` as long as its turn runs; `close` it again to try again.
+Hermes and Codex need their window for this: with the window lost, `close` says what to do by hand.
+A command an OpenCode session left in the background gives the session a new turn when it ends, even after the
+close: without `--force` it is named and left alone, with `--force` it is ended. Commands that Hermes or Codex left
+in the background are not looked at. `--keep-window` stops nothing. No session is deleted.
+
 `close` first compares the session's last reply in its own transcript (to a message typed or pasted in)
 with the last change of its log. Replied more than `inbox.reply_after_log_minutes` (5) later: it does not
 close and says so; what the session said then may be missing from the log that leads and other chats

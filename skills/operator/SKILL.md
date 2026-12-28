@@ -248,6 +248,9 @@ you register the name by hand so the inbox lists its log.
 - Close (`shepherd close <name> --note ...`) only when the log says delivered or told to stop, the work
   is committed, the session is idle, its input box empty, and it did not reply after its log (below). A row whose window is long gone stays as
   it is with a note; do not invent "closed".
+- Started a wrong session: `shepherd close <name> --force` stops its turn too. Read the end of the line: `stopped` is done;
+  `NOT STOPPED` / `cannot tell` (exit 3), or `closed · STILL RUNNING` in `ls`: it goes on working and writing files
+  without a window. Do what the line says, close it again, and tell the lead until it is stopped.
 
 **Replied after its log.** The log is what leads and other chats read, so what a session says (to the
 user typing in its window, or to a message you pasted) must be in it. `ls`, `up`, `op` and `inbox

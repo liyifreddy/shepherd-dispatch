@@ -2,7 +2,16 @@
 
 ## Unreleased
 
+### Changed
+- `close` exits 3 when the session's turn could not be stopped, or when that cannot be told.
+- `ls` also lists a closed session whose turn still runs: `closed · STILL RUNNING`.
+
 ### Fixed
+- `close` closed the window of an OpenCode, Hermes or Codex session and left its turn running in the tool's background
+  process, where it went on working and writing files. It now interrupts the turn (OpenCode: through its service,
+  subagents too; Hermes: Ctrl+C; Codex: Esc), waits until nothing runs any more, and says `stopped: <id>` or `NOT STOPPED,
+  the session still runs: <id>`. With `--force` also commands an OpenCode session left in the background, which would give
+  it a new turn when they end; without, they are named. Claude Code ends with its window.
 - Hermes: a message was reported `not-delivered`, "nothing pressed", when Hermes opened a question right after the key
   that had submitted it; sent again as told, it arrived twice. `send` now first looks whether Hermes queued or recorded
   it (`queued` / `verified`; Hermes hides its queue list while a question is open, the line it printed is still there).
