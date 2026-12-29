@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.9 (2026-12-28)
 
 ### Changed
 - `close` exits 3 when the session's turn could not be stopped, or when that cannot be told.
